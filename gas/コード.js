@@ -8266,7 +8266,7 @@ function runDataSetupAllCore_(ss) {
   messages.push(lineApplyResult.message);
 
   const secondIdResult = setupMasterIdColumnsCore_(ss);
-  const referralResult = syncReferralDataCore_(ss);
+  // 紹介者管理（紹介者マスタ・紹介管理への反映）は2026-10-24に廃止。自動処理からは外し、シートは過去の記録として残す。
   const bankStatusResult = updateStaffBankRegistrationStatus_(ss);
   messages.push(
     "最終ID確認が完了しました。\n" +
@@ -8274,10 +8274,7 @@ function runDataSetupAllCore_(ss) {
     "利用者ID追加：" + secondIdResult.userAddedCount + "件\n" +
     "スタッフ利用者マスタID反映：" + secondIdResult.relationUpdatedCount + "件\n" +
     "確認が必要：" + secondIdResult.relationSkippedCount + "件\n" +
-    "紹介者マスタID追加：" + referralResult.referrerIdAddedCount + "件\n" +
-    "紹介管理追加：" + referralResult.referralAddedCount + "件\n" +
-    "紹介者紐づけ更新：" + referralResult.userUpdatedCount + "件\n" +
-    "紹介者確認が必要：" + referralResult.unmatchedCount + "件\n" +
+    "紹介者管理：廃止のため処理なし\n" +
     "振込先登録状況更新：" + bankStatusResult.updatedCount + "件\n" +
     "フォルダ管理：既存のスタッフフォルダIDを保持（自動作成なし）"
   );
@@ -8407,6 +8404,9 @@ function ensureUserMasterBaseColumns_(sheet) {
   ensureHeaderColumn_(sheet, USER_PRICING_HEADER);
 }
 
+// 2026-10-24: 紹介者への事務手数料と登録フォームの「紹介者」欄を廃止したため、
+// 紹介者管理はフォーム回答後の自動処理と「データ整備を一括実行」から外した。
+// 以下の関数は過去データの確認用に残している（メニューには出していない）。
 function syncReferralData() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const result = syncReferralDataCore_(ss);
@@ -9853,7 +9853,7 @@ function setupUserQuestionnaireAutoImportTrigger() {
   const ui = SpreadsheetApp.getUi();
   const response = ui.alert(
     "利用者登録フォーム自動処理の確認",
-    "利用者登録フォームの回答後に、利用者マスタ取込・LINE情報反映・紹介者管理・LIFF表示用マスタ更新を自動実行するトリガーを設定します。\n\nフォルダ作成や外部通知送信は行いません。\n設定してよろしいですか？",
+    "利用者登録フォームの回答後に、利用者マスタ取込・LINE情報反映・LIFF表示用マスタ更新を自動実行するトリガーを設定します。\n\nフォルダ作成や外部通知送信は行いません。\n設定してよろしいですか？",
     ui.ButtonSet.OK_CANCEL
   );
 
@@ -10300,7 +10300,7 @@ function setupUserQuestionnaireAutoImportTriggerCore_() {
       "利用者登録フォームの自動処理トリガーを設定しました。\n" +
       "既存トリガー削除：" + deletedCount + "件\n" +
       "新規トリガー作成：1件\n" +
-      "次回以降、フォーム回答後に利用者マスタ取込・LINE情報反映・紹介者管理・LIFF表示用マスタ更新を自動実行します。"
+      "次回以降、フォーム回答後に利用者マスタ取込・LINE情報反映・LIFF表示用マスタ更新を自動実行します。"
   };
 }
 
@@ -10319,7 +10319,7 @@ function runUserQuestionnaireAutoImportCore_(event) {
     updateLineUserDirectoryLinksWithoutAlert_(ss, ensureLineUserDirectorySheet_(ss));
     lineApplyResult = applyLineUserDirectoryToMastersCore_(ss);
     idResult = setupMasterIdColumnsCore_(ss);
-    referralResult = syncReferralDataCore_(ss);
+    // 紹介者管理は2026-10-24に廃止（フォームの「紹介者」質問も削除済み）。自動処理では何もしない。
     updateLiffDisplayMaster(true);
   } catch (error) {
     status = "失敗";
@@ -10333,7 +10333,7 @@ function runUserQuestionnaireAutoImportCore_(event) {
     importMessage: importResult ? importResult.message : "",
     lineMessage: lineApplyResult ? lineApplyResult.message : "",
     idMessage: idResult ? idResult.message : "",
-    referralMessage: referralResult ? referralResult.message : "",
+    referralMessage: "紹介者管理：2026-10-24に廃止したため処理なし",
     liffMessage: status === "完了" ? "LIFF表示用マスタを更新しました。" : "",
     errorMessage: errorMessage
   });
