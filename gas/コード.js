@@ -648,6 +648,13 @@ function doGet(e) {
     ));
   }
 
+  if (action === "cancelVisitStart") {
+    return liffResponse_(e, cancelVisitStartFromLiff_(
+      e.parameter.lineUserId,
+      e.parameter.scheduleId
+    ));
+  }
+
   if (action === "updateSchedule") {
     return liffResponse_(e, updateScheduleFromLiff_(
       e.parameter.lineUserId,
@@ -1424,6 +1431,16 @@ function recordVisitFromLiff_(lineUserId, userName, visitType, visitDate, visitT
     };
   }
 
+  // 先の予定の「開始」を押し間違えるのを防ぐため、開始は訪問する当日（と過去の日付）だけ受け付ける。
+  if (type === "開始" && isFutureVisitDate_(visitDate, now)) {
+    const message = "予定日より前に開始は登録できません。訪問する当日に「開始」を押してください。";
+    saveLiffOperationLog_(ss, "recordVisit:future", lineUserId, staffName, resolvedUserName, type, targetDate, targetTime, "失敗", message);
+    return {
+      success: false,
+      message: message
+    };
+  }
+
   const visitLock = LockService.getScriptLock();
   if (!visitLock.tryLock(5000)) {
     const message = "他の実績登録処理と重複したため、少し待って再送信してください。";
@@ -2047,6 +2064,155 @@ function cancelScheduleFromLiff_(lineUserId, scheduleId) {
     success: true,
     message: message
   };
+}
+
+// 開始を押し間違えたときに、スタッフ自身が開始の実績を取り消す。
+// 訪問実績の開始行は消さずに種別を「開始取消」に書き換える（給与・回数券・画面の状態は
+// すべて種別で判定するので、以後は開始として数えない）。予定の状態は「予定」に戻す。
+// 終了まで登録済みの予定は対象外（管理者が確認する）。
+const VISIT_START_CANCELLED_TYPE = "開始取消";
+
+function cancelVisitStartFromLiff_(lineUserId, scheduleId) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const scheduleSheet = ss.getSheetByName(SCHEDULE_SHEET_NAME);
+  const resultSheet = ss.getSheetByName(VISIT_RESULT_SHEET_NAME);
+  const staffName = getStaffName_(ss, lineUserId);
+  const now = new Date();
+
+  if (!scheduleSheet) {
+    return {
+      success: false,
+      message: "訪問予定シートがありません。"
+    };
+  }
+
+  ensureScheduleStatusColumns_(scheduleSheet);
+  const target = getEditableScheduleRow_(scheduleSheet, staffName, scheduleId);
+
+  if (!target.success) {
+    saveLiffOperationLog_(ss, "cancelVisitStart", lineUserId, staffName, "", "開始", "", "", "失敗", target.message);
+    return target;
+  }
+
+  const row = target.row;
+  if (row.status === "完了") {
+    const message = "この予定はすでに完了しているため、開始を取り消せません。管理者へ連絡してください。";
+    saveLiffOperationLog_(ss, "cancelVisitStart", lineUserId, staffName, row.userName, "開始", row.visitDate, "", "失敗", message);
+    return {
+      success: false,
+      message: message
+    };
+  }
+
+  const visitLock = LockService.getScriptLock();
+  if (!visitLock.tryLock(5000)) {
+    const message = "他の実績登録処理と重複したため、少し待ってもう一度操作してください。";
+    saveLiffOperationLog_(ss, "cancelVisitStart:lock", lineUserId, staffName, row.userName, "開始", row.visitDate, "", "失敗", message);
+    return {
+      success: false,
+      message: message
+    };
+  }
+
+  let cancelledCount = 0;
+  try {
+    const visitDay = parseComparisonDate_(row.visitDateValue || row.visitDate, now);
+    const found = findVisitStartRowsForSchedule_(resultSheet, staffName, row.userName, visitDay);
+
+    if (found.hasEnd) {
+      const message = "終了も登録済みのため、この画面からは取り消せません。管理者へ連絡してください。";
+      saveLiffOperationLog_(ss, "cancelVisitStart", lineUserId, staffName, row.userName, "開始", row.visitDate, "", "失敗", message);
+      return {
+        success: false,
+        message: message
+      };
+    }
+
+    if (row.status !== "訪問中" && found.startRows.length === 0) {
+      const message = "開始の登録がないため、取り消すものがありません。画面を更新してください。";
+      saveLiffOperationLog_(ss, "cancelVisitStart", lineUserId, staffName, row.userName, "開始", row.visitDate, "", "失敗", message);
+      return {
+        success: false,
+        message: message
+      };
+    }
+
+    bumpReadCache_("schedules");
+    found.startRows.forEach(rowNumber => {
+      resultSheet.getRange(rowNumber, 2).setValue(VISIT_START_CANCELLED_TYPE);
+    });
+    cancelledCount = found.startRows.length;
+
+    scheduleSheet.getRange(row.rowNumber, 9, 1, 3).setValues([[
+      "予定",
+      now,
+      "開始取消：" + row.visitDate + "（" + formatComparisonDateTime_(now) + "）"
+    ]]);
+  } finally {
+    visitLock.releaseLock();
+  }
+
+  const message =
+    "利用者：" + row.userName + " 様の " + row.visitDate + " の開始を取り消しました。訪問するときは、もう一度「開始」を押してください。";
+
+  saveLiffOperationLog_(
+    ss,
+    "cancelVisitStart",
+    lineUserId,
+    staffName,
+    row.userName,
+    "開始",
+    row.visitDate,
+    "",
+    "成功",
+    message + "（訪問実績 " + cancelledCount + " 行を開始取消に変更）"
+  );
+
+  sendVisitConfirmationPushFromLiff_(
+    ss,
+    lineUserId,
+    staffName,
+    row.userName,
+    "開始",
+    "",
+    "利用者：" + row.userName + " 様の " + row.visitDate + " の開始の実績を取り消しました。訪問するときは、もう一度「開始」を押してください。"
+  );
+
+  return {
+    success: true,
+    message: message,
+    cancelledCount: cancelledCount
+  };
+}
+
+// 予定と同じスタッフ・利用者・訪問日の「開始」行（行番号）と、同日の「終了」の有無を訪問実績から探す。
+function findVisitStartRowsForSchedule_(resultSheet, staffName, userName, visitDay) {
+  const result = { startRows: [], hasEnd: false };
+  if (!resultSheet || !visitDay || resultSheet.getLastRow() < 2) return result;
+
+  const targetStaff = normalizeName_(staffName);
+  const targetUser = normalizeName_(userName);
+  const dayKey = visitDayKey_(visitDay);
+  // 予定日より前に押された開始（先の予定を押し間違えた場合）も拾えるよう、画面の表示と同じ
+  // 期間の先頭から読む。
+  const earliest = new Date(Math.min(visitDay.getTime(), getLiffScheduleDateWindow_().startTime));
+  const startRow = findVisitResultReadStartRow_(resultSheet, earliest);
+  const lastRow = resultSheet.getLastRow();
+  const values = resultSheet
+    .getRange(startRow, 1, lastRow - startRow + 1, Math.min(resultSheet.getLastColumn(), 8))
+    .getValues();
+
+  values.forEach((row, index) => {
+    if (normalizeName_(row[2]) !== targetStaff) return;
+    if (normalizeName_(row[3]) !== targetUser) return;
+    const date = parseComparisonDate_(row[4], row[0]);
+    if (!date || visitDayKey_(date) !== dayKey) return;
+    const type = String(row[1] || "").trim();
+    if (type === "開始") result.startRows.push(startRow + index);
+    if (type === "終了") result.hasEnd = true;
+  });
+
+  return result;
 }
 
 function updateScheduleFromLiff_(lineUserId, scheduleId, userName, visitDate) {
@@ -2861,6 +3027,15 @@ function saveLiffOperationLog_(ss, action, lineUserId, staffName, userName, visi
     message || "",
     displayName || ""
   ]);
+}
+
+// 訪問日が今日より後（明日以降）なら true。日付がなければ今日扱いで false。
+function isFutureVisitDate_(value, now) {
+  const base = now || new Date();
+  const date = parseComparisonDate_(value, base);
+  if (!date) return false;
+  const today = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  return date.getTime() > today.getTime();
 }
 
 function normalizeLiffDateText_(value, fallbackDate) {
@@ -5777,7 +5952,7 @@ function getMessagingLineUserIdByLiffId_(ss, lineUserId) {
   return "";
 }
 
-function sendVisitConfirmationPushFromLiff_(ss, liffLineUserId, staffName, userName, visitType, extraText) {
+function sendVisitConfirmationPushFromLiff_(ss, liffLineUserId, staffName, userName, visitType, extraText, messageText) {
   const typeText = visitType === "終了" ? "終了" : "開始";
 
   try {
@@ -5785,7 +5960,7 @@ function sendVisitConfirmationPushFromLiff_(ss, liffLineUserId, staffName, userN
       .getScriptProperties()
       .getProperty("LINE_CHANNEL_ACCESS_TOKEN");
     const toLineUserId = getMessagingLineUserIdByLiffId_(ss, liffLineUserId);
-    const message = "利用者：" + userName + " 様の" + typeText + "の実績を登録しました。" + (extraText || "");
+    const message = messageText || ("利用者：" + userName + " 様の" + typeText + "の実績を登録しました。" + (extraText || ""));
 
     if (!token) {
       saveLiffOperationLog_(

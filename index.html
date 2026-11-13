@@ -133,6 +133,26 @@
       color: #b42318;
     }
 
+    .schedule-card-undo {
+      margin-top: 8px;
+    }
+
+    .schedule-card-undo button {
+      width: 100%;
+      padding: 9px;
+      border: 1px dashed #c8d0d9;
+      background: #fff;
+      color: #475467;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .schedule-card-undo button:disabled {
+      border-color: #dde3ea;
+      background: #f4f6f8;
+      color: #a6b0ba;
+    }
+
     .schedule-edit {
       display: grid;
       gap: 8px;
@@ -1386,6 +1406,12 @@
       visitType = type;
       document.getElementById("startButton").classList.toggle("active", type === "開始");
       document.getElementById("endButton").classList.toggle("active", type === "終了");
+      // 手入力の実績でも、開始は今日より後の日付を選べないようにする（サーバー側でも拒否する）。
+      const visitDateInput = document.getElementById("visitDate");
+      if (visitDateInput) {
+        if (type === "開始") visitDateInput.max = todayDateValue();
+        else visitDateInput.removeAttribute("max");
+      }
     }
 
     function formatScheduleDate(value) {
@@ -2526,6 +2552,17 @@
             actions.appendChild(button);
           });
           card.appendChild(actions);
+
+          if (displayStatus === "訪問中") {
+            const undo = document.createElement("div");
+            undo.className = "schedule-card-undo";
+            const undoButton = document.createElement("button");
+            undoButton.type = "button";
+            undoButton.disabled = true;
+            undoButton.textContent = "開始を間違えて押した場合はこちら（開始を取り消し）";
+            undo.appendChild(undoButton);
+            card.appendChild(undo);
+          }
         }
 
         result.appendChild(card);
@@ -2783,12 +2820,21 @@
         const actions = document.createElement("div");
         actions.className = "schedule-card-actions";
         const scheduleLocked = displayStatus === "訪問中" || displayStatus === "完了";
+        // 先の予定の開始は押せない（押し間違い防止）。当日になると押せるようになる。
+        const isFutureSchedule = !!item.visitDateValue && item.visitDateValue > todayDateValue();
+
+        if (isFutureSchedule && displayStatus === "未開始") {
+          const futureNote = document.createElement("div");
+          futureNote.className = "schedule-card-meta";
+          futureNote.textContent = "「開始」は訪問する当日から押せます。";
+          card.appendChild(futureNote);
+        }
 
         const startButton = document.createElement("button");
         startButton.type = "button";
         startButton.className = "primary";
         startButton.textContent = "開始";
-        startButton.disabled = scheduleActionSubmitting || scheduleLocked;
+        startButton.disabled = scheduleActionSubmitting || scheduleLocked || isFutureSchedule;
         startButton.onclick = () => recordVisitForSchedule(item, "開始");
 
         const endButton = document.createElement("button");
@@ -2816,6 +2862,18 @@
         actions.appendChild(editToggle);
         actions.appendChild(cancelButton);
         card.appendChild(actions);
+
+        if (displayStatus === "訪問中") {
+          const undo = document.createElement("div");
+          undo.className = "schedule-card-undo";
+          const undoButton = document.createElement("button");
+          undoButton.type = "button";
+          undoButton.textContent = "開始を間違えて押した場合はこちら（開始を取り消し）";
+          undoButton.disabled = scheduleActionSubmitting;
+          undoButton.onclick = () => cancelVisitStart(item.id, item.userName, item.visitDate);
+          undo.appendChild(undoButton);
+          card.appendChild(undo);
+        }
 
         const edit = document.createElement("div");
         edit.id = "scheduleEdit-" + item.id;
@@ -2928,6 +2986,11 @@
       return String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
     }
 
+    function todayDateValue() {
+      const now = new Date();
+      return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+    }
+
     function recordVisitForSchedule(item, type) {
       if (scheduleActionSubmitting || visitSubmitting) return;
       if (!item || !item.userName || !item.visitDateValue) {
@@ -3000,6 +3063,36 @@
           return loadSchedules(true);
         })
         .catch(error => setMessage("キャンセルに失敗しました：" + error.message))
+        .finally(() => {
+          scheduleActionSubmitting = false;
+          setTimeout(() => {
+            setDisabled(false);
+            renderScheduleList();
+          }, 1200);
+        });
+    }
+
+    function cancelVisitStart(scheduleId, userName, visitDate) {
+      if (scheduleActionSubmitting || visitSubmitting) return;
+      if (!confirm(userName + " 様の " + visitDate + " の開始を取り消しますか？\n（間違えて開始を押したときに使います。予定は「未開始」に戻り、もう一度開始を押せます）")) return;
+
+      const params = new URLSearchParams({
+        action: "cancelVisitStart",
+        lineUserId: lineUserId,
+        scheduleId: scheduleId
+      });
+
+      scheduleActionSubmitting = true;
+      setDisabled(true);
+      renderScheduleList();
+      setMessage("開始を取り消し中...");
+
+      requestLiffData(params, 45000)
+        .then(data => {
+          setMessage(data.message || "");
+          return loadSchedules(true);
+        })
+        .catch(error => setMessage("開始の取り消しに失敗しました：" + error.message))
         .finally(() => {
           scheduleActionSubmitting = false;
           setTimeout(() => {
