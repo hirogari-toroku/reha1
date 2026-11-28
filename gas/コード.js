@@ -6579,10 +6579,9 @@ function getCouponUsageEventsByUser_(visitSheet) {
   const seenVisitKeys = {};
 
   for (let i = 1; i < values.length; i++) {
-    const visitDate = values[i][0];
     const type = values[i][1];
     const userName = String(values[i][3] || "").trim();
-    const date = parseDateForCoupon_(visitDate);
+    const date = getCouponVisitDate_(values[i]);
 
     if (!date || !isOnOrAfterCouponStart_(date)) continue;
     if (type !== "終了") continue;
@@ -7267,11 +7266,11 @@ function getUserUsageMap_(visitSheet, baselineMap) {
   const seenVisitKeys = {};
 
   for (let i = 1; i < values.length; i++) {
-    const visitDate = values[i][0];
+    const visitDate = getCouponVisitDate_(values[i]);
     const type = values[i][1];
     const userName = values[i][3];
 
-    if (!isOnOrAfterCouponStart_(visitDate)) continue;
+    if (!visitDate || !isOnOrAfterCouponStart_(visitDate)) continue;
     if (type !== "終了") continue;
     if (!userName || isAmbiguousUserName_(userName) || userName === "不明") continue;
     if (!isAfterCouponBaseline_(visitDate, baselineMap, userName)) continue;
@@ -7349,6 +7348,17 @@ function isAfterCouponBaseline_(value, baselineMap, userName) {
 
   if (!targetDate || !baselineDate) return true;
   return targetDate.getTime() > baselineDate.getTime();
+}
+
+// 回数券は「訪問した日」で数える。LIFFでは過去の訪問をあとからまとめて登録できるので、
+// 受信日時（登録した日）で数えると、同じ日に登録した2回分が1回に見えたり、月をまたいで
+// 登録した分が翌月の利用になったりする。訪問実績の日付列（M/d。年は受信日時から補う）を
+// 優先し、日付が空の行だけ受信日時で数える。
+function getCouponVisitDate_(row) {
+  if (!row) return null;
+  const receivedDate = parseDateForCoupon_(row[0]);
+  const visitDate = parseComparisonDate_(row[4], receivedDate);
+  return visitDate || receivedDate;
 }
 
 function getCouponDateKey_(value) {
