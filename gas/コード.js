@@ -6428,7 +6428,6 @@ function importGmoNyushukkinFromPasteCore_(ss) {
   const importedCount = importGmoRows_(ss, values);
   const removedDuplicateCount = dedupeNyushukkinRows_(ss);
   const reconciledCount = reconcileNyushukkinUsersCore_(ss);
-  const baselineRollup = rollCouponBaselinesAfterConfirmedPayments_(ss);
   updateCouponManagement();
   const couponReport = buildCouponUpdateReport_(ss);
 
@@ -6437,115 +6436,14 @@ function importGmoNyushukkinFromPasteCore_(ss) {
     importedCount: importedCount,
     removedDuplicateCount: removedDuplicateCount,
     reconciledCount: reconciledCount,
-    baselineRollupCount: baselineRollup.updatedCount,
-    baselineRollupItems: baselineRollup.items,
     couponReport: couponReport,
     message:
       "GMO入出金CSVを取り込み、回数券管理を更新しました。\n" +
       "新規取込：" + importedCount + "件\n" +
       "重複整理：" + removedDuplicateCount + "件\n" +
-      "照合更新：" + reconciledCount + "件\n" +
-      "回数券基準更新：" + baselineRollup.updatedCount + "件" +
+      "照合更新：" + reconciledCount + "件" +
       formatCouponUpdateReportMessage_(couponReport)
   };
-}
-
-/**
- * 照合済み入金がある利用者は、最新入金日を新しい基準日にする。
- * 基準残数は、最新入金日当日までの入金・利用を反映した確認済み残数。
- */
-function rollCouponBaselinesAfterConfirmedPayments_(ss) {
-  const baselineSheet = ensureCouponBaselineSheet_(ss);
-  const userSheet = ss.getSheetByName("利用者マスタ");
-  const nyushukkinSheet = ss.getSheetByName("入出金明細");
-  const visitSheet = ss.getSheetByName(VISIT_RESULT_SHEET_NAME);
-
-  if (!userSheet || !nyushukkinSheet || !visitSheet) {
-    return { updatedCount: 0, items: [] };
-  }
-
-  const users = getCouponUsers_(userSheet);
-  const baselineMap = getCouponBaselineMap_(ss);
-  const paymentEventMap = getCouponPaymentEventsByUser_(nyushukkinSheet);
-  validateNewCouponPayments_(users, paymentEventMap);
-  const usageEventMap = getCouponUsageEventsByUser_(visitSheet);
-  const baselineRowMap = getCouponBaselineRowMap_(baselineSheet);
-  const rowsToAppend = [];
-  const items = [];
-
-  users.forEach(user => {
-    const userKey = normalizeName_(user.userName);
-    const payments = paymentEventMap[userKey] || [];
-    if (!payments.length) return;
-
-    const baseline = baselineMap[userKey] || {
-      baselineDate: "",
-      baselineBalance: 0,
-      memo: ""
-    };
-    const baselineDate = parseDateForCoupon_(baseline.baselineDate);
-    const latestPayment = getLatestCouponPaymentAfterBaseline_(payments, baselineDate);
-    if (!latestPayment) return;
-
-    const latestDate = latestPayment.date;
-    const unitPrice = user.unitPrice || DEFAULT_REHAB_UNIT_PRICE;
-    const oldBalance = Number(baseline.baselineBalance) || 0;
-    const paidAmount = payments
-      .filter(payment => isCouponEventAfterBaselineThroughDate_(payment.date, baselineDate, latestDate))
-      .reduce((sum, payment) => sum + payment.amount, 0);
-    const usedCount = (usageEventMap[userKey] || [])
-      .filter(usage => isCouponEventAfterBaselineThroughDate_(usage.date, baselineDate, latestDate))
-      .length;
-    const paidCount = Math.floor(paidAmount / unitPrice);
-    const newBalance = oldBalance + paidCount - usedCount;
-    const latestDayAmount = payments
-      .filter(payment => isSameCouponDate_(payment.date, latestDate))
-      .reduce((sum, payment) => sum + payment.amount, 0);
-    const baselineDateText = formatCouponDateText_(latestDate);
-    const memo =
-      formatCouponShortDateText_(latestDate) + "入金" +
-      formatYenAmountText_(latestDayAmount) +
-      "を反映。入金日時点で残数" + newBalance + "回として、以降の利用から管理";
-
-    const row = baselineRowMap[userKey];
-    const rowValues = [user.userName, baselineDateText, newBalance, memo];
-    if (row) {
-      baselineSheet.getRange(row, 1, 1, rowValues.length).setValues([rowValues]);
-    } else {
-      rowsToAppend.push(rowValues);
-    }
-
-    items.push({
-      userName: user.userName,
-      baselineDate: baselineDateText,
-      baselineBalance: newBalance,
-      latestPaymentAmount: latestDayAmount
-    });
-  });
-
-  if (rowsToAppend.length) {
-    baselineSheet
-      .getRange(baselineSheet.getLastRow() + 1, 1, rowsToAppend.length, rowsToAppend[0].length)
-      .setValues(rowsToAppend);
-  }
-
-  return {
-    updatedCount: items.length,
-    items: items
-  };
-}
-
-function getCouponBaselineRowMap_(sheet) {
-  const values = sheet.getDataRange().getValues();
-  const map = {};
-
-  for (let i = 1; i < values.length; i++) {
-    const userName = String(values[i][0] || "").trim();
-    if (!userName) continue;
-    map[normalizeName_(userName)] = i + 1;
-  }
-
-  return map;
 }
 
 function getCouponPaymentEventsByUser_(nyushukkinSheet) {
@@ -6597,17 +6495,6 @@ function getCouponUsageEventsByUser_(visitSheet) {
   }
 
   return map;
-}
-
-function getLatestCouponPaymentAfterBaseline_(payments, baselineDate) {
-  let latest = null;
-
-  payments.forEach(payment => {
-    if (baselineDate && payment.date.getTime() <= baselineDate.getTime()) return;
-    if (!latest || payment.date.getTime() > latest.date.getTime()) latest = payment;
-  });
-
-  return latest;
 }
 
 function isCouponEventAfterBaselineThroughDate_(eventDate, baselineDate, throughDate) {
@@ -7297,6 +7184,106 @@ function getUserUsageMap_(visitSheet, baselineMap) {
   return map;
 }
 
+// 給与確定（前月分の明細を作るとき）に、回数券の基準日を前月末日へ繰り上げる。
+// 前月の訪問は給与チェックで人の目を通っているので、ここで残数を固める。入金のたびに
+// 繰り上げると、入金日より前の訪問があとから登録されたときに基準日より前になって数え
+// られなくなるため、締めは月に1回にする。
+// 新しい基準残数 = 今の基準残数 + 基準日より後〜前月末の入金回数 − 同じ期間の利用回数。
+// 回数券基準は上書きせず行を追加する（履歴を残す。利用者ごとに最後の行を基準として使う）。
+// 基準がまだない利用者（管理者が最初の基準を置く）、回数券対象外、テスト利用者は繰り上げない。
+function rollCouponBaselinesToMonthEnd_(ss, ym) {
+  const result = { updatedCount: 0, items: [], skipped: [], problems: [] };
+  const userSheet = ss.getSheetByName(USER_MASTER_SHEET_NAME);
+  const nyushukkinSheet = ss.getSheetByName("入出金明細");
+  const visitSheet = ss.getSheetByName(VISIT_RESULT_SHEET_NAME);
+  const baselineSheet = ss.getSheetByName(COUPON_BASELINE_SHEET_NAME);
+  const monthEnd = couponMonthEndDate_(ym);
+  if (!userSheet || !nyushukkinSheet || !visitSheet || !baselineSheet || !monthEnd) return result;
+
+  const users = getCouponUsers_(userSheet).filter(user => !user.excluded && !isTestUserName_(user.userName));
+  const baselineMap = getCouponBaselineMap_(ss);
+  const paymentEventMap = getCouponPaymentEventsByUser_(nyushukkinSheet);
+  validateNewCouponPayments_(users, paymentEventMap);
+  const usageEventMap = getCouponUsageEventsByUser_(visitSheet);
+  const rows = [];
+
+  users.forEach(user => {
+    const userKey = normalizeName_(user.userName);
+    const baseline = baselineMap[userKey];
+    const baselineDate = baseline ? parseDateForCoupon_(baseline.baselineDate) : null;
+    if (!baselineDate) {
+      result.skipped.push(user.userName + "（基準未設定）");
+      return;
+    }
+    if (baselineDate.getTime() >= monthEnd.getTime()) return;
+
+    const unitPrice = user.unitPrice || DEFAULT_REHAB_UNIT_PRICE;
+    const paidAmount = (paymentEventMap[userKey] || [])
+      .filter(payment => isCouponEventAfterBaselineThroughDate_(payment.date, baselineDate, monthEnd))
+      .reduce((sum, payment) => sum + payment.amount, 0);
+    const paidCount = Math.floor(paidAmount / unitPrice);
+    const usedCount = (usageEventMap[userKey] || [])
+      .filter(usage => isCouponEventAfterBaselineThroughDate_(usage.date, baselineDate, monthEnd))
+      .length;
+    const newBalance = (Number(baseline.baselineBalance) || 0) + paidCount - usedCount;
+    const memo =
+      monthEnd.getFullYear() + "年" + (monthEnd.getMonth() + 1) + "月分の給与確定時に繰り上げ。" +
+      formatCouponShortDateText_(monthEnd) + "時点 残数" + newBalance + "回" +
+      "（前の基準日" + formatCouponShortDateText_(baselineDate) + "より後の入金" + paidCount + "回・利用" + usedCount + "回を反映）";
+
+    rows.push([user.userName, formatCouponDateText_(monthEnd), newBalance, memo]);
+    result.items.push({ userName: user.userName, baselineDate: formatCouponDateText_(monthEnd), baselineBalance: newBalance });
+  });
+
+  if (rows.length) {
+    baselineSheet.getRange(baselineSheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+    result.updatedCount = rows.length;
+  }
+
+  return result;
+}
+
+// 給与確定の処理から呼ぶ。繰り上げや再計算に失敗しても明細作成は止めず、確認事項として返す。
+function rollCouponBaselinesForPayroll_(ss, ym) {
+  let result;
+  try {
+    result = rollCouponBaselinesToMonthEnd_(ss, ym);
+  } catch (error) {
+    return { updatedCount: 0, items: [], skipped: [], problems: ["回数券基準の繰り上げに失敗：" + error.message] };
+  }
+  if (result.updatedCount) {
+    try {
+      updateCouponManagement();
+    } catch (error) {
+      result.problems.push("回数券管理の再計算に失敗：" + error.message + "。「回数券を更新」を実行してください。");
+    }
+  }
+  return result;
+}
+
+function formatCouponBaselineRolloverText_(result) {
+  if (!result) return "";
+  const lines = [];
+  if (result.updatedCount) {
+    lines.push(
+      "回数券の基準日を" + result.items[0].baselineDate + "へ繰り上げ：" +
+      result.items.map(item => item.userName + " 残数" + item.baselineBalance + "回").join("、")
+    );
+  }
+  if (result.skipped && result.skipped.length) {
+    lines.push("回数券の基準日を繰り上げていない利用者：" + result.skipped.join("、"));
+  }
+  return lines.join("\n");
+}
+
+// "2026-11" → 2026/11/30
+function couponMonthEndDate_(ym) {
+  const match = String(ym || "").match(/^(\d{4})-(\d{1,2})$/);
+  if (!match) return null;
+  return new Date(Number(match[1]), Number(match[2]), 0);
+}
+
+// 同じ利用者の行が複数あるときは、いちばん下の行（最新の繰り上げ）を基準にする。
 function getCouponBaselineMap_(ss) {
   const sheet = ensureCouponBaselineSheet_(ss);
   const values = sheet.getDataRange().getValues();

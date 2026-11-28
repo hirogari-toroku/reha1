@@ -109,8 +109,11 @@ function createPayrollFilesForMonth_(ss, ym, prepared) {
   const pdf = createPayrollPdfFromTemplate(ss, ym) || {};
   const csv = createGmoTransferCsv(ss, ym) || {};
   const moved = movePayrollPdfsToStaffFoldersCore_(ss);
+  // 前月の訪問は給与チェックを通ったので、回数券の基準日を前月末日へ繰り上げる。
+  const coupon = rollCouponBaselinesForPayroll_(ss, ym);
 
   const problems = [];
+  (coupon.problems || []).forEach(text => problems.push(text));
   (pdf.failedFiles || []).forEach(text => problems.push("明細PDF作成失敗：" + text));
   (pdf.noStaffFolderFiles || []).forEach(text => problems.push("スタッフフォルダ未登録：" + text));
   (pdf.skippedFiles || []).forEach(text => problems.push("同じ月の明細がすでにあるため作り直していません：" + text));
@@ -128,6 +131,7 @@ function createPayrollFilesForMonth_(ss, ym, prepared) {
     "明細PDF：作成 " + (pdf.createdCount || 0) + "件、スタッフフォルダへ移動 " + (moved.movedCount || 0) + "件\n" +
     "振込CSV：作成 " + (csv.createdCsvCount || 0) + "件（確定フォルダへ移動 " + (moved.csvMovedCount || 0) + "件）\n" +
     "支給日 " + getPayrollTransferDate_(ym) + "。振込CSVの銀行への登録をお願いします。" +
+    (formatCouponBaselineRolloverText_(coupon) ? "\n" + formatCouponBaselineRolloverText_(coupon) : "") +
     (problems.length ? "\n\n確認してほしいこと：\n" + problems.join("\n") : "");
 
   return { success: problems.length === 0, ym: ym, status: status, message: message, issues: prepared.issues };
