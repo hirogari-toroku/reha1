@@ -4037,12 +4037,19 @@ function getPayrollVisitDate_(row, receivedAtDate) {
 }
 
 function getPayrollVisitDateKey_(row, fallbackDate) {
+  // 重複判定も月の判定と同じく「訪問した日」で見る（実施日 → 日付 → 受信日時）。
+  // LIFFでは過去の訪問を同じ日にまとめて登録できるので、受信日時で見ると
+  // 別の日の2回分が1回にまとめられてしまう。
+  const baseDate = Object.prototype.toString.call(fallbackDate) === "[object Date]"
+    ? fallbackDate
+    : new Date(fallbackDate);
+  const visitDate = getPayrollVisitDate_(row, !isNaN(baseDate.getTime()) ? baseDate : null);
+  if (Object.prototype.toString.call(visitDate) === "[object Date]" && !isNaN(visitDate.getTime())) {
+    return Utilities.formatDate(visitDate, "Asia/Tokyo", "yyyy-MM-dd");
+  }
+
   const explicitDate = row && row.length > 9 ? row[9] : "";
   const targetDate = explicitDate || fallbackDate;
-
-  if (Object.prototype.toString.call(targetDate) === "[object Date]") {
-    return Utilities.formatDate(targetDate, "Asia/Tokyo", "yyyy-MM-dd");
-  }
 
   const text = String(targetDate || "").trim();
   let match = text.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);

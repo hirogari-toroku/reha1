@@ -84,3 +84,20 @@ test('the wage ledger only writes the target month and keeps paid months as they
   assert.equal(ledger.rows[3][0], '2026/11/13');
   assert.equal(ledger.rows[3][15], 15041);
 });
+
+test('two visits on different days registered at the same time are both counted, a same-day double is not', () => {
+  const visits = makeSheet([
+    ['受信日時', '種別', 'スタッフ名', '利用者名', '日付', '時刻', '原文', 'LINEユーザーID', '日時', '実施日'],
+    [new Date(2026, 10, 7, 12), '終了', 'スタッフA', '利用者X', '11/7', '12:00'],
+    [new Date(2026, 10, 21, 12, 32), '終了', 'スタッフA', '利用者X', '11/14', '12:00'],
+    [new Date(2026, 10, 21, 12, 33), '終了', 'スタッフA', '利用者X', '11/21', '12:00'],
+    [new Date(2026, 10, 26, 12, 14), '終了', 'スタッフA', '利用者X', '11/26', '12:00'],
+    [new Date(2026, 10, 26, 12, 15), '終了', 'スタッフA', '利用者X', '11/26', '12:00']
+  ]);
+  const payroll = makeSheet([]);
+  const s = setup({ '訪問実績': visits, '給与集計': payroll });
+  s.c.createPayrollSummary(s.ss);
+  const row = payroll.rows.slice(1).find(r => r[0] === '2026-11');
+  assert.equal(row[3], 4);
+  assert.match(String(row[12]), /重複除外/);
+});
