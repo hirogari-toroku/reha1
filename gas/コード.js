@@ -10032,7 +10032,7 @@ function setupUserQuestionnaireAutoImportTrigger() {
   const ui = SpreadsheetApp.getUi();
   const response = ui.alert(
     "利用者登録フォーム自動処理の確認",
-    "利用者登録フォームの回答後に、利用者マスタ取込・LINE情報反映・LIFF表示用マスタ更新を自動実行するトリガーを設定します。\n\nフォルダ作成や外部通知送信は行いません。\n設定してよろしいですか？",
+    "利用者登録フォームの回答後に、利用者マスタ取込・LINE情報反映・LIFF表示用マスタ更新・管理者へのLINE通知を自動実行するトリガーを設定します。\n\nフォルダ作成や、利用者本人への通知は行いません。\n設定してよろしいですか？",
     ui.ButtonSet.OK_CANCEL
   );
 
@@ -10479,7 +10479,7 @@ function setupUserQuestionnaireAutoImportTriggerCore_() {
       "利用者登録フォームの自動処理トリガーを設定しました。\n" +
       "既存トリガー削除：" + deletedCount + "件\n" +
       "新規トリガー作成：1件\n" +
-      "次回以降、フォーム回答後に利用者マスタ取込・LINE情報反映・LIFF表示用マスタ更新を自動実行します。"
+      "次回以降、フォーム回答後に利用者マスタ取込・LINE情報反映・LIFF表示用マスタ更新・管理者へのLINE通知を自動実行します。"
   };
 }
 
@@ -10517,6 +10517,10 @@ function runUserQuestionnaireAutoImportCore_(event) {
     errorMessage: errorMessage
   });
 
+  // 回答が届いたことを管理者へLINEで知らせる（2026-12-04）。氏名だけを載せ、住所・電話・病名は送らない。
+  // 通知に失敗しても取込は終わっているので、結果だけ返して処理は止めない。
+  const noticeResult = notifyAdminUserQuestionnaireSubmitted_(ss, userName, status, errorMessage);
+
   return {
     success: status === "完了",
     status: status,
@@ -10525,8 +10529,37 @@ function runUserQuestionnaireAutoImportCore_(event) {
     lineApplyResult: lineApplyResult,
     idResult: idResult,
     referralResult: referralResult,
-    errorMessage: errorMessage
+    errorMessage: errorMessage,
+    noticeResult: noticeResult
   };
+}
+
+// 利用申請フォームの回答を管理者のLINEへ知らせる。送るのは氏名と自動処理の結果だけ。
+function notifyAdminUserQuestionnaireSubmitted_(ss, userName, status, errorMessage) {
+  try {
+    if (!ADMIN_LINE_USER_ID) {
+      return { success: false, message: "管理者のLINEユーザーIDが未設定です。" };
+    }
+    const name = String(userName || "").trim() || "（氏名未取得）";
+    const lines = [
+      "【新規の利用申請】",
+      "利用申請フォームに回答がありました。",
+      "氏名：" + name,
+      "自動処理：" + (status === "完了" ? "完了（利用者マスタへ取込済み）" : "失敗")
+    ];
+    if (status !== "完了") {
+      lines.push("「" + USER_REGISTRATION_LOG_SHEET_NAME + "」シートのエラー内容を確認してください。");
+    }
+    lines.push("内容はフォームの回答シートと「利用者マスタ」で確認してください。");
+    const result = sendPushMessage_(ss, ADMIN_LINE_USER_ID, "管理者通知", lines.join("\n"));
+    return {
+      success: !!(result && result.success),
+      message: result && result.message ? result.message : (result && result.success ? "管理者へ通知しました。" : "管理者への通知に失敗しました。")
+    };
+  } catch (error) {
+    console.error("notifyAdminUserQuestionnaireSubmitted_ failed: " + (error && error.message ? error.message : error));
+    return { success: false, message: "管理者への通知に失敗しました：" + (error && error.message ? error.message : String(error)) };
+  }
 }
 
 function runStaffQuestionnaireAutoImportCore_(event) {
