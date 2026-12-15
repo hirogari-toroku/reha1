@@ -6855,30 +6855,39 @@ function updateCouponManagementLocked_(targetUserName) {
 
   includedUsers.forEach(user => {
     const userName = user.userName;
-    const unitPrice = user.unitPrice || existingMemoMap[userName]?.unitPrice || DEFAULT_REHAB_UNIT_PRICE;
-    const baseline = baselineMap[normalizeName_(userName)] || {
+    const userKey = normalizeName_(userName);
+    const isNewPricing = user.pricingPolicy === NEW_PRICING;
+    // 旧料金: 利用者マスタの1回単価（従来どおり）。新料金: 不足分の請求に使う単発料金。
+    const unitPrice = isNewPricing
+      ? NEW_PRICING_SHORTAGE_UNIT_PRICE
+      : user.unitPrice || existingMemoMap[userKey]?.unitPrice || DEFAULT_REHAB_UNIT_PRICE;
+    // 新料金の利用者は入金・利用の全履歴がシステムにあるので、管理者が最初の基準を置かなくてよい
+    // （基準なし＝開始から全部数える。最初の月末締めで基準行が自動で作られる）。
+    const baseline = baselineMap[userKey] || {
       baselineDate: "",
       baselineBalance: 0,
       memo: ""
     };
-    const paidAmount = paymentMap[userName]?.total || 0;
-    const lastPaymentDate = paymentMap[userName]?.lastDate || "";
-    const lastPaymentAmount = paymentMap[userName]?.lastAmount || "";
-    const usedCount = usageMap[userName]?.total || 0;
+    const payment = paymentMap[userKey] || {};
+    const lastPaymentDate = payment.lastDate || "";
+    const lastPaymentAmount = payment.lastAmount || "";
+    const usedCount = usageMap[userKey]?.total || 0;
     if (user.pricingPolicy === PENDING_PRICING && usedCount > 0) {
       throw new Error(userName + "の利用料金区分を確認してください。未払い額を旧単価で仮計算しません。");
     }
 
-    const paidCount = Math.floor(paidAmount / unitPrice);
+    // 旧料金は合計額÷単価、新料金は入金1件ずつ対応表で換算（料金区分.js の couponPaidCount_）。
+    const paidCount = couponPaidCount_(user, unitPrice, payment.events || []);
     const couponBalance = (Number(baseline.baselineBalance) || 0) + paidCount - usedCount;
     const unpaidAmount = Math.max(couponBalance < 0 ? Math.abs(couponBalance) * unitPrice : 0, 0);
     const shortageAmount = unpaidAmount;
-    const currentMonthPayment = paymentMap[userName]?.monthly?.[currentMonthKey] || { amount: 0 };
-    const monthPaidCount = Math.floor((currentMonthPayment.amount || 0) / unitPrice);
-    const monthUsedCount = usageMap[userName]?.monthly?.[currentMonthKey] || 0;
+    const currentMonthPayment = payment.monthly?.[currentMonthKey] || { amount: 0, events: [] };
+    const monthPaidCount = couponPaidCount_(user, unitPrice, currentMonthPayment.events || []);
+    const monthUsedCount = usageMap[userKey]?.monthly?.[currentMonthKey] || 0;
     const monthShortageCount = Math.max(monthUsedCount - monthPaidCount, 0);
-    const status = getCouponStatus_(couponBalance, monthUsedCount, monthPaidCount, baseline);
-    const memo = baseline.memo || existingMemoMap[userName]?.memo || "";
+    const status = getCouponStatus_(couponBalance, monthUsedCount, monthPaidCount, baseline, !isNewPricing);
+    const memo = baseline.memo ||
+      (isNewPricing ? newPricingPaymentsMemo_(payment.events) : existingMemoMap[userKey]?.memo || "");
 
     output.push([
       userName,
@@ -6886,7 +6895,7 @@ function updateCouponManagementLocked_(targetUserName) {
       unpaidAmount,
       formatCouponDate_(lastPaymentDate),
       lastPaymentAmount,
-      unitPrice,
+      isNewPricing ? NEW_PRICING_UNIT_LABEL : unitPrice,
       shortageAmount,
       baseline.baselineDate || "",
       baseline.baselineDate ? Number(baseline.baselineBalance) || 0 : "",
@@ -6930,8 +6939,9 @@ function updateCouponManagementLocked_(targetUserName) {
   bumpReadCache_("couponDisplay");
 }
 
-function getCouponStatus_(couponBalance, monthUsedCount, monthPaidCount, baseline) {
-  if (!baseline || !baseline.baselineDate) return "基準未設定";
+// baselineRequired を false にすると、基準日がなくても「基準未設定」にしない（新料金の利用者）。
+function getCouponStatus_(couponBalance, monthUsedCount, monthPaidCount, baseline, baselineRequired) {
+  if (baselineRequired !== false && (!baseline || !baseline.baselineDate)) return "基準未設定";
   if (couponBalance < 0) return monthUsedCount > 0 && monthPaidCount === 0 ? "当月未入金" : "不足";
   if (couponBalance > 0) return "残数あり";
   return "OK";
@@ -7099,7 +7109,9 @@ function getCouponUsers_(userSheet) {
       userName,
       pricingPolicy: policy,
       excluded: couponCol >= 0 && String(values[i][couponCol] || "").trim() === COUPON_EXCLUDED,
-      unitPrice: policy === NEW_PRICING ? 9250 : Number(values[i][4]) || DEFAULT_REHAB_UNIT_PRICE
+      // 新料金は入金を対応表（料金区分.js）で回数に換算するので1回単価は使わない。
+      // ここでは不足分の請求に使う単発料金を入れておく。旧料金は利用者マスタE列（空なら7,500円）。
+      unitPrice: policy === NEW_PRICING ? NEW_PRICING_SHORTAGE_UNIT_PRICE : Number(values[i][4]) || DEFAULT_REHAB_UNIT_PRICE
     });
   }
 
@@ -7120,24 +7132,31 @@ function getUserPaymentMap_(nyushukkinSheet, baselineMap) {
     if (!userName || inAmount <= 0 || status !== "照合済") continue;
     if (!isAfterCouponBaseline_(tradeDate, baselineMap, userName)) continue;
 
-    if (!map[userName]) {
-      map[userName] = {
+    // 利用者マスタでは「平岩　昭子」、訪問実績では「平岩昭子」のように空白の有無が違うことがあるので、
+    // 空白を除いた名前で突き合わせる（空白のない名前はそのまま）。
+    const userKey = normalizeName_(userName);
+    if (!map[userKey]) {
+      map[userKey] = {
         total: 0,
         lastDate: "",
         lastAmount: "",
-        monthly: {}
+        monthly: {},
+        events: []
       };
     }
 
-    map[userName].total += inAmount;
+    const entry = map[userKey];
+    entry.total += inAmount;
+    entry.events.push({ date: tradeDate, amount: inAmount });
     const ymKey = getCouponMonthKey_(tradeDate);
     if (ymKey) {
-      if (!map[userName].monthly[ymKey]) map[userName].monthly[ymKey] = { amount: 0 };
-      map[userName].monthly[ymKey].amount += inAmount;
+      if (!entry.monthly[ymKey]) entry.monthly[ymKey] = { amount: 0, events: [] };
+      entry.monthly[ymKey].amount += inAmount;
+      entry.monthly[ymKey].events.push({ date: tradeDate, amount: inAmount });
     }
-    if (isLaterCouponDate_(tradeDate, map[userName].lastDate)) {
-      map[userName].lastDate = tradeDate;
-      map[userName].lastAmount = inAmount;
+    if (isLaterCouponDate_(tradeDate, entry.lastDate)) {
+      entry.lastDate = tradeDate;
+      entry.lastAmount = inAmount;
     }
   }
 
@@ -7169,22 +7188,23 @@ function getUserUsageMap_(visitSheet, baselineMap) {
     if (!userName || isAmbiguousUserName_(userName) || userName === "不明") continue;
     if (!isAfterCouponBaseline_(visitDate, baselineMap, userName)) continue;
 
-    const visitKey = normalizeName_(userName) + "|" + getCouponDateKey_(visitDate);
+    const userKey = normalizeName_(userName);
+    const visitKey = userKey + "|" + getCouponDateKey_(visitDate);
     if (seenVisitKeys[visitKey]) continue;
     seenVisitKeys[visitKey] = true;
 
-    if (!map[userName]) {
-      map[userName] = {
+    if (!map[userKey]) {
+      map[userKey] = {
         total: 0,
         monthly: {}
       };
     }
-    map[userName].total += 1;
+    map[userKey].total += 1;
 
     const ymKey = getCouponMonthKey_(visitDate);
     if (ymKey) {
-      if (!map[userName].monthly[ymKey]) map[userName].monthly[ymKey] = 0;
-      map[userName].monthly[ymKey] += 1;
+      if (!map[userKey].monthly[ymKey]) map[userKey].monthly[ymKey] = 0;
+      map[userKey].monthly[ymKey] += 1;
     }
   }
 
@@ -7216,27 +7236,33 @@ function rollCouponBaselinesToMonthEnd_(ss, ym) {
 
   users.forEach(user => {
     const userKey = normalizeName_(user.userName);
+    const isNewPricing = user.pricingPolicy === NEW_PRICING;
     const baseline = baselineMap[userKey];
     const baselineDate = baseline ? parseDateForCoupon_(baseline.baselineDate) : null;
-    if (!baselineDate) {
+    // 旧料金で基準がない利用者は管理者が最初の基準を置く（繰り上げない）。
+    // 新料金の利用者は全履歴がシステムにあるので、基準がなければ開始から数えて最初の基準行を作る。
+    if (!baselineDate && !isNewPricing) {
       result.skipped.push(user.userName + "（基準未設定）");
       return;
     }
-    if (baselineDate.getTime() >= monthEnd.getTime()) return;
+    if (baselineDate && baselineDate.getTime() >= monthEnd.getTime()) return;
 
     const unitPrice = user.unitPrice || DEFAULT_REHAB_UNIT_PRICE;
-    const paidAmount = (paymentEventMap[userKey] || [])
-      .filter(payment => isCouponEventAfterBaselineThroughDate_(payment.date, baselineDate, monthEnd))
-      .reduce((sum, payment) => sum + payment.amount, 0);
-    const paidCount = Math.floor(paidAmount / unitPrice);
+    const payments = (paymentEventMap[userKey] || [])
+      .filter(payment => isCouponEventAfterBaselineThroughDate_(payment.date, baselineDate, monthEnd));
+    const paidCount = couponPaidCount_(user, unitPrice, payments);
     const usedCount = (usageEventMap[userKey] || [])
       .filter(usage => isCouponEventAfterBaselineThroughDate_(usage.date, baselineDate, monthEnd))
       .length;
-    const newBalance = (Number(baseline.baselineBalance) || 0) + paidCount - usedCount;
+    // 入金も利用もまだない新料金の利用者には、空の基準行を作らない。
+    if (!baselineDate && !payments.length && !usedCount) return;
+    const newBalance = (baseline ? Number(baseline.baselineBalance) || 0 : 0) + paidCount - usedCount;
     const memo =
       monthEnd.getFullYear() + "年" + (monthEnd.getMonth() + 1) + "月分の給与確定時に繰り上げ。" +
       formatCouponShortDateText_(monthEnd) + "時点 残数" + newBalance + "回" +
-      "（前の基準日" + formatCouponShortDateText_(baselineDate) + "より後の入金" + paidCount + "回・利用" + usedCount + "回を反映）";
+      (baselineDate
+        ? "（前の基準日" + formatCouponShortDateText_(baselineDate) + "より後の入金" + paidCount + "回・利用" + usedCount + "回を反映）"
+        : "（" + NEW_PRICING_UNIT_LABEL + "。開始からの入金" + paidCount + "回・利用" + usedCount + "回を反映）");
 
     rows.push([user.userName, formatCouponDateText_(monthEnd), newBalance, memo]);
     result.items.push({ userName: user.userName, baselineDate: formatCouponDateText_(monthEnd), baselineBalance: newBalance });
@@ -7426,7 +7452,7 @@ function getExistingCouponMemoMap_(couponSheet) {
     const userName = values[i][userNameCol];
     if (!userName) continue;
 
-    map[userName] = {
+    map[normalizeName_(userName)] = {
       unitPrice: Number(values[i][unitPriceCol]) || DEFAULT_REHAB_UNIT_PRICE,
       memo: values[i][memoCol] || ""
     };
@@ -7437,6 +7463,14 @@ function getExistingCouponMemoMap_(couponSheet) {
 
 function runCouponAll() {
   importGmoNyushukkinFromPaste();
+}
+
+// 「GMO入出金CSV貼付」の取込・照合をせずに、入出金明細と訪問実績から回数券管理だけを計算し直す。
+// 入出金明細へ手で入金を入れたあとに使う（「🎫 回数券を更新」はCSV貼付シートの取込も行う）。
+function recalculateCouponManagement() {
+  updateCouponManagement();
+  const report = buildCouponUpdateReport_(SpreadsheetApp.getActiveSpreadsheet());
+  SpreadsheetApp.getUi().alert("回数券管理を計算し直しました。" + formatCouponUpdateReportMessage_(report));
 }
 
 /**
@@ -11604,6 +11638,7 @@ function onOpen() {
     .addItem("🏦 口座登録フォームをスタッフマスタへ取込", "importStaffBankQuestionnaireToStaffMaster")
     .addItem("🔤 カナから口座名義を補完", "fillStaffReceiverNamesFromKana")
     .addItem("🎫 回数券を更新", "runCouponAll")
+    .addItem("🎫 回数券を計算し直す（CSV取込なし）", "recalculateCouponManagement")
     .addToUi();
 }
 

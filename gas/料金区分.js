@@ -57,6 +57,90 @@ function pricingStaffMap_(ss) {
   return map;
 }
 
+// 新料金（2026-10-02 以降に契約した方）の入金を回数券の回数へ換算する対応表。金額は税込・交通費込み。
+// 旧料金の利用者は従来どおり「入金額 ÷ 利用者マスタの1回単価（7,500円）」で換算し、この表は使わない。
+// 入金1件を、上から順に多い口数を優先して分解する（4回セット → 初回 → 単発）。
+// 例: 44,000円 = 4回セット1口＋初回1回 = 5回分。17,000円 = 初回1回＋単発1回 = 2回分。
+// 初回は1人1回だけなので、1件の入金の中では1口までしか使わない（12,000円は分解できず確認停止）。
+const NEW_PRICING_COUPON_ITEMS = [
+  { label: "4回セット", amount: 38000, count: 4 },
+  { label: "初回", amount: 6000, count: 1, once: true },
+  { label: "単発", amount: 11000, count: 1 }
+];
+// 新料金で回数券が不足したときの1回分の金額（回数券管理の「不足金額」に使う。単発料金で請求する）。
+const NEW_PRICING_SHORTAGE_UNIT_PRICE = 11000;
+// 回数券管理の「1回単価」欄に新料金の利用者はこの文字を書く（金額は上の対応表で決まるため）。
+const NEW_PRICING_UNIT_LABEL = "新料金";
+const NEW_PRICING_ITEMS_TEXT = "初回6,000円・単発11,000円・4回セット38,000円";
+
+// 新料金の入金額を回数へ分解する。分解できなければ null（自動換算せず確認停止にする）。
+// 戻り値: { count: 回数, parts: [{ label, amount, times: 口数, count: その回数 }] }
+function newPricingCouponBreakdown_(amount) {
+  const total = Math.round(Number(amount) || 0);
+  if (total <= 0) return null;
+  const items = NEW_PRICING_COUPON_ITEMS;
+  const search = (index, remain) => {
+    if (remain === 0) return [];
+    if (index >= items.length) return null;
+    const item = items[index];
+    const most = Math.floor(remain / item.amount);
+    for (let times = item.once ? Math.min(1, most) : most; times >= 0; times--) {
+      const rest = search(index + 1, remain - times * item.amount);
+      if (!rest) continue;
+      return times ? [{ label: item.label, amount: item.amount, times: times, count: item.count * times }].concat(rest) : rest;
+    }
+    return null;
+  };
+  const parts = search(0, total);
+  if (!parts) return null;
+  return { count: parts.reduce((sum, part) => sum + part.count, 0), parts: parts };
+}
+
+// 「4回セット1口＋初回1回（5回分）」のような文字にする。
+function formatNewPricingBreakdownText_(breakdown) {
+  if (!breakdown) return "";
+  const parts = breakdown.parts.map(part => part.label + (part.label === "4回セット" ? part.times + "口" : part.times + "回"));
+  return parts.join("＋") + "（" + breakdown.count + "回分）";
+}
+
+function newPricingUnconvertibleMessage_(userName, payment) {
+  const date = payment && payment.date;
+  const dateText = date && typeof date.getFullYear === "function"
+    ? "（" + date.getFullYear() + "/" + (date.getMonth() + 1) + "/" + date.getDate() + "）"
+    : "";
+  return userName + "の入金" + formatYenAmountText_(payment.amount) + dateText +
+    "は新料金（" + NEW_PRICING_ITEMS_TEXT + "）の組み合わせに分解できません。" +
+    "入出金明細の金額・利用者名を確認してください。回数券に自動換算しません。";
+}
+
+// 入金の一覧（[{ date, amount }]）を回数券の回数へ換算する。
+// 旧料金: 合計額 ÷ 1回単価（端数切り捨て。従来の計算をそのまま維持）。
+// 新料金: 入金1件ずつ対応表で分解して回数を合計する。分解できない入金があれば例外（確認停止）。
+function couponPaidCount_(user, unitPrice, events) {
+  const list = events || [];
+  if (user && user.pricingPolicy === NEW_PRICING) {
+    return list.reduce((sum, payment) => {
+      if (!(Number(payment.amount) > 0)) return sum;
+      const breakdown = newPricingCouponBreakdown_(payment.amount);
+      if (!breakdown) throw new Error(newPricingUnconvertibleMessage_(user.userName, payment));
+      return sum + breakdown.count;
+    }, 0);
+  }
+  const price = Number(unitPrice) || DEFAULT_REHAB_UNIT_PRICE;
+  const total = list.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
+  return Math.floor(total / price);
+}
+
+// 新料金の利用者の回数券管理メモ: 「12/14 6,000円＝初回1回（1回分）」のように、数えた入金の内訳を残す。
+function newPricingPaymentsMemo_(events) {
+  const list = (events || []).filter(payment => Number(payment.amount) > 0);
+  if (!list.length) return NEW_PRICING_UNIT_LABEL + "（" + NEW_PRICING_ITEMS_TEXT + "）。基準日より後の入金はまだありません。";
+  return NEW_PRICING_UNIT_LABEL + "。入金の内訳：" + list.map(payment =>
+    formatCouponShortDateText_(parseDateForCoupon_(payment.date)) + " " + formatYenAmountText_(payment.amount) + "＝" +
+    formatNewPricingBreakdownText_(newPricingCouponBreakdown_(payment.amount))
+  ).join("、");
+}
+
 function validateNewCouponPayments_(users, payments) {
   const byName = {};
   users.forEach(user => { byName[normalizeName_(user.userName)] = user; });
@@ -67,8 +151,8 @@ function validateNewCouponPayments_(users, payments) {
       if (user.pricingPolicy === PENDING_PRICING) {
         throw new Error(user.userName + "の利用料金区分を確認してください。入金は未反映です。");
       }
-      if (payment.amount > 0 && payment.amount % 37000 !== 0) {
-        throw new Error(user.userName + "の入金は37,000円単位ではありません。単発・分割入金等を確認してください。回数券に自動換算しません。");
+      if (payment.amount > 0 && !newPricingCouponBreakdown_(payment.amount)) {
+        throw new Error(newPricingUnconvertibleMessage_(user.userName, payment));
       }
     });
   });

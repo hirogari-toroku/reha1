@@ -34,13 +34,14 @@ test('new travel has no 10km cap and no user charge', () => {
   assert.throws(() => c.pricingTravel_('要確認', 25, 99));
   assert.throws(() => c.pricingPolicy_('typo'));
 });
-test('new coupon price is 9250 independent of legacy E-column value', () => {
+test('new-pricing users ignore the legacy E-column price and accept only amounts the price table can split', () => {
   const c = context();
   const users = c.getCouponUsers_(sheet([['利用者名', '', '', '', '回数券単価', '利用料金区分'], ['A', '', '', '', 7500, '新料金']]));
-  assert.equal(users[0].unitPrice, 9250);
-  c.validateNewCouponPayments_(users, { A: [{ amount: 37000 }, { amount: 74000 }] });
-  assert.throws(() => c.validateNewCouponPayments_(users, { A: [{ amount: 11000 }] }));
+  assert.equal(users[0].unitPrice, 11000, '不足分の請求に使う単発料金');
+  c.validateNewCouponPayments_(users, { A: [{ amount: 6000 }, { amount: 11000 }, { amount: 38000 }, { amount: 44000 }, { amount: 76000 }] });
+  assert.throws(() => c.validateNewCouponPayments_(users, { A: [{ amount: 37000 }] }), /分解できません/, '9/15〜10/1 の旧新料金は対象外');
   assert.throws(() => c.validateNewCouponPayments_(users, { A: [{ amount: 9250 }] }));
+  assert.throws(() => c.validateNewCouponPayments_(users, { A: [{ amount: 9500 }] }));
 });
 test('pending payments are blocked, old payment rules retained', () => {
   const c = context();
