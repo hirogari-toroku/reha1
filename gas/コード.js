@@ -992,31 +992,12 @@ function saveUnregisteredLiffLogin_(ss, lineUserId, displayName, action) {
 
 function notifyAdminUnregisteredLiffLogin_(ss, lineUserId, displayName, action) {
   const targetLineUserId = String(lineUserId || "").trim();
-  if (!targetLineUserId || !ADMIN_LINE_USER_ID) return;
+  if (!targetLineUserId) return;
 
   const props = PropertiesService.getScriptProperties();
   const notifiedKey = "UNREGISTERED_LIFF_ADMIN_NOTIFIED_" + targetLineUserId;
 
   if (props.getProperty(notifiedKey)) return;
-
-  const token = props.getProperty("LINE_CHANNEL_ACCESS_TOKEN");
-
-  if (!token) {
-    saveLiffOperationLog_(
-      ss,
-      "notifyAdminUnregisteredLiff",
-      targetLineUserId,
-      "未登録",
-      "",
-      "",
-      "",
-      "",
-      "失敗",
-      "LINE_CHANNEL_ACCESS_TOKENが未設定のため、管理者へ初回ログイン通知を送信できませんでした。",
-      displayName || ""
-    );
-    return;
-  }
 
   const message =
     "未登録のLINEアカウントがWebアプリへアクセスしました。\n\n" +
@@ -1026,25 +1007,9 @@ function notifyAdminUnregisteredLiffLogin_(ss, lineUserId, displayName, action) 
     "利用者・ご家族・スタッフのどなたかを確認してください。表示名だけで紐づけず、利用者は利用者LINE連携、スタッフはスタッフマスタで確認・登録してください。";
 
   try {
-    const response = UrlFetchApp.fetch("https://api.line.me/v2/bot/message/push", {
-      method: "post",
-      contentType: "application/json",
-      headers: {
-        Authorization: "Bearer " + token
-      },
-      payload: JSON.stringify({
-        to: ADMIN_LINE_USER_ID,
-        messages: [
-          {
-            type: "text",
-            text: message
-          }
-        ]
-      }),
-      muteHttpExceptions: true
-    });
-    const responseCode = response.getResponseCode();
-    const success = responseCode >= 200 && responseCode < 300;
+    // LINE送受信ログには sendPushMessage_ が残す。
+    const result = sendTeamNotice_(ss, message);
+    const success = !!(result && result.success);
 
     if (success) {
       props.setProperty(notifiedKey, new Date().toISOString());
@@ -1062,17 +1027,8 @@ function notifyAdminUnregisteredLiffLogin_(ss, lineUserId, displayName, action) 
       success ? "成功" : "失敗",
       success
         ? "管理者へ初回ログイン通知を送信しました。"
-        : "管理者への初回ログイン通知に失敗しました：" + responseCode + " / " + response.getContentText(),
+        : "管理者への初回ログイン通知に失敗しました：" + ((result && result.message) || ""),
       displayName || ""
-    );
-
-    saveLineMessageLog_(
-      ss,
-      new Date(),
-      success ? "送信" : "送信失敗",
-      "管理者通知",
-      ADMIN_LINE_USER_ID,
-      success ? message : "管理者への初回ログイン通知に失敗：" + responseCode + " " + response.getContentText()
     );
   } catch (error) {
     saveLiffOperationLog_(
@@ -11651,7 +11607,7 @@ function onOpen() {
     .addItem("⚙️ スタッフ登録フォーム自動処理を設定", "setupStaffQuestionnaireAutoImportTrigger")
     .addItem("⚙️ 利用者登録フォーム自動処理を設定", "setupUserQuestionnaireAutoImportTrigger")
     .addItem("🔔 同意フォームのLINE通知を設定", "setupConsentFormNoticeTrigger")
-    .addItem("🔔 新規申請・同意のLINE通知先を選ぶ", "setupNoticeGroup")
+    .addItem("🔔 LINE通知先のグループを選ぶ", "setupNoticeGroup")
     .addItem("🏦 口座登録フォームをスタッフマスタへ取込", "importStaffBankQuestionnaireToStaffMaster")
     .addItem("🔤 カナから口座名義を補完", "fillStaffReceiverNamesFromKana")
     .addItem("🎫 回数券を更新", "runCouponAll")

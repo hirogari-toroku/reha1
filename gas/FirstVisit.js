@@ -289,7 +289,7 @@ function notifyFirstVisitBooked_(ss, user, booked, label) {
     if (staff && staff.messagingLineUserId && !staff.lineLinkPending) {
       sendPushMessage_(ss, staff.messagingLineUserId, staff.name, text);
     }
-    if (ADMIN_LINE_USER_ID) sendPushMessage_(ss, ADMIN_LINE_USER_ID, "管理者通知", text);
+    sendTeamNotice_(ss, text);
   } catch (error) {
     console.error("notifyFirstVisitBooked_ failed: " + error.message);
   }

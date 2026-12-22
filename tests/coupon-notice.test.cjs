@@ -37,7 +37,7 @@ function setup(balances) {
   };
   const ss = { getSheetByName: name => sheets[name] || null };
   const c = vm.createContext({ console });
-  for (const name of ['コード.js', 'UserLink.js', 'FirstVisit.js', 'CouponNotice.js']) {
+  for (const name of ['コード.js', 'UserLink.js', 'FirstVisit.js', 'CouponNotice.js', 'GroupChat.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas', name), 'utf8'), c);
   }
   const props = {};

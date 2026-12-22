@@ -9,7 +9,7 @@ const GROUP = 'C' + '0123456789abcdef'.repeat(2);
 
 function setup(options = {}) {
   const c = vm.createContext({ console: { error() {}, log() {} } });
-  for (const f of ['コード.js', 'ConsentNotice.js', 'Maintenance.js', 'GroupChat.js']) {
+  for (const f of ['コード.js', 'ConsentNotice.js', 'Maintenance.js', 'FirstVisit.js', 'GroupChat.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas', f), 'utf8'), c);
   }
   const admin = vm.runInContext('ADMIN_LINE_USER_ID', c);
@@ -96,4 +96,25 @@ test('group sends count per member, and group failures are not hidden as tests',
   const sheet = { getLastRow: () => 4, getRange: () => ({ getValues: () => rows }) };
   const usage = f.c.countLinePushMessages_({ getSheetByName: () => sheet }, '2026-12');
   assert.deepEqual([usage.sent, usage.failed, usage.excludedTestFailures], [4, 1, 0]);
+});
+
+test('the remaining admin notices go to the group, and the assigned staff still gets the first visit', () => {
+  const f = setup({ props: { ...chosen, NEGATIVE_COUPON_USERS: '[]' } });
+  f.c.CacheService = { getScriptCache: () => ({ get: () => null, put() {} }) };
+  f.c.saveLiffOperationLog_ = () => {};
+  f.c.getAdminStaffMap_ = () => ({ byName: new Proxy({}, { get: () => ({ name: '佐藤 一郎', messagingLineUserId: 'STAFF' }) }) });
+  f.c.notifyFirstVisitBooked_({}, { name: '山田 太郎' }, { staffName: '佐藤 一郎' }, '1/5 10:00');
+  f.c.notifyLinePushWarningOnce_({ month: '2026-12', linePush: 199 });
+  f.c.notifyNewNegativeCoupons_(['山田 太郎']);
+  f.c.notifyAdminMaintenance_('点検', '本文');
+  f.c.notifyAdminUnregisteredLiffLogin_({}, 'X1', '表示名', 'init');
+  f.c.notifyAdminUnregisteredLiffLogin_({}, 'X1', '表示名', 'init');
+  assert.deepEqual(f.pushes.map(p => p.to), ['STAFF', GROUP, GROUP, GROUP, GROUP, GROUP]);
+});
+
+test('no notice is sent straight to the admin outside sendTeamNotice_', () => {
+  const dir = path.join(__dirname, '../gas');
+  const src = fs.readdirSync(dir).filter(f => f.endsWith('.js') && f !== 'GroupChat.js')
+    .map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  assert.doesNotMatch(src, /to: ADMIN_LINE_USER_ID|sendPushMessage_\([^;]*?ADMIN_LINE_USER_ID/);
 });

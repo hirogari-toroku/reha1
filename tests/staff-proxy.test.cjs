@@ -11,7 +11,7 @@ const HEADERS = ['利用者名', '1回単価', '住所', '状態', 'LINE表示�
 
 function setup(options = {}) {
   const c = vm.createContext({ console: { error() {} } });
-  for (const file of ['コード.js', 'UserLink.js', '料金区分.js', 'StaffProxy.js']) {
+  for (const file of ['コード.js', 'UserLink.js', '料金区分.js', 'StaffProxy.js', 'GroupChat.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas', file), 'utf8'), c);
   }
   const rows = [HEADERS.slice(), HEADERS.map((h, i) => (i === 0 ? '山田 太郎' : h === '利用者ID' ? 'U007' : ''))];

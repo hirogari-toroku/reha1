@@ -115,7 +115,7 @@ function staffRegisterUser_(ss, operator, data) {
   let notified = false;
   try {
     // 住所・生年月日は送らない。
-    notified = !!sendPushMessage_(ss, ADMIN_LINE_USER_ID, "管理者通知",
+    notified = !!sendTeamNotice_(ss,
       "【利用者の代理登録】\n氏名：" + userName + "\n入力：" + operator +
       "\n利用者マスタへ登録済みです。管理画面で担当スタッフとの紐づけをお願いします。").success;
   } catch (error) {

@@ -55,6 +55,7 @@ function setup() {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/コード.js'), 'utf8'), c);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/UserLink.js'), 'utf8'), c);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/FirstVisit.js'), 'utf8'), c);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/GroupChat.js'), 'utf8'), c);
   c.SpreadsheetApp = { getActiveSpreadsheet: () => ss, flush() {} };
   c.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
   c.Utilities = { formatDate: () => '20260922120000' };

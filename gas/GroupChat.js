@@ -39,7 +39,8 @@ function recordLineGroup_(ss, event) {
 }
 
 // ── 通知先のグループ ─────────────────────────────
-// 重要事項説明の同意・利用者の新規申請・スタッフの新規申請は、メニューで選んだグループへ送る。
+// 管理者宛てのお知らせ（同意、新規申請、代理登録、初回訪問の確定、未登録者のアクセス、回数券のマイナス、
+// システム点検など）は、すべてメニューで選んだグループへ送る。
 // 選んでいないとき、またはグループへ送れなかったときは、今までどおり管理者個人へ送る（知らせが消えないように）。
 // グループIDは公開リポジトリに書かず、スクリプトプロパティに置く。
 
@@ -113,11 +114,11 @@ function setupNoticeGroup() {
   }
   const current = getNoticeGroupId_();
   const response = ui.prompt(
-    "新規申請・同意のLINE通知先",
+    "LINE通知先のグループ",
     "通知を送るグループの番号を入力してください。0にすると管理者個人に戻ります。\n\n" +
       "0：管理者個人" + (current ? "" : "（現在）") + "\n" +
       groups.map((group, i) => (i + 1) + "：" + group.summary.groupName + (group.id === current ? "（現在）" : "")).join("\n") +
-      "\n\n対象：重要事項説明の同意、利用者の新規申請、スタッフの新規申請。\n" +
+      "\n\n対象：同意、新規申請、代理登録、初回訪問の確定、回数券、システム点検など、管理者宛てのお知らせすべて。\n" +
       "お名前がグループの全員に見えます。グループを選ぶと、確認のメッセージを1回送ります。",
     ui.ButtonSet.OK_CANCEL
   );
@@ -138,7 +139,7 @@ function setupNoticeGroup() {
   const members = fetchLineGroup_(group.id, "/members/count");
   props.setProperty(NOTICE_GROUP_MEMBERS_PROPERTY, String((members && members.count) || 1));
   const result = sendPushMessage_(SpreadsheetApp.openById(MAIN_SPREADSHEET_ID), group.id, "グループ通知",
-    "これから、重要事項説明の同意、利用者の新規申請、スタッフの新規申請があったときに、このグループへお知らせします。");
+    "これから、重要事項説明の同意、新規申請、初回訪問の日程確定などのお知らせを、このグループへお送りします。");
   if (!result || !result.success) {
     ui.alert("グループへ送信できなかったため、通知先は変えていません。\n" + ((result && result.message) || ""));
     return;

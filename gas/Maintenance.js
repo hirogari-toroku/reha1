@@ -335,9 +335,8 @@ function notifyLinePushWarningOnce_(check) {
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty(LINE_PUSH_WARNED_PROPERTY) === check.month) return false;
   props.setProperty(LINE_PUSH_WARNED_PROPERTY, check.month);
-  if (!ADMIN_LINE_USER_ID) return false;
   try {
-    sendPushMessage_(SpreadsheetApp.openById(MAIN_SPREADSHEET_ID), ADMIN_LINE_USER_ID, "システム点検",
+    sendTeamNotice_(SpreadsheetApp.openById(MAIN_SPREADSHEET_ID),
       "【LINE送信が無料枠に近づいています】\n" + check.month + " の送信は " + check.linePush + "通です（無料枠 " +
       LINE_FREE_PUSH_LIMIT + "通）。" + LINE_FREE_PUSH_LIMIT + "通を超えると、その月は送信できなくなります。");
   } catch (error) {
@@ -362,9 +361,9 @@ function notifyNewNegativeCoupons_(negativeUsers) {
   try { known = JSON.parse(stored) || []; } catch (error) { known = []; }
   const added = current.filter(name => known.indexOf(name) === -1);
   // 重複はこの一覧で防いでいるので、1日1回の制限（notifyAdminMaintenance_）は通さない。
-  if (added.length && ADMIN_LINE_USER_ID) {
+  if (added.length) {
     try {
-      sendPushMessage_(SpreadsheetApp.openById(MAIN_SPREADSHEET_ID), ADMIN_LINE_USER_ID, "システム点検",
+      sendTeamNotice_(SpreadsheetApp.openById(MAIN_SPREADSHEET_ID),
         "【回数券がマイナスになりました】\n" + added.join("、") + " 様の回数券残数がマイナスです。入金の確認とご案内をお願いします。");
     } catch (error) {
       console.error("notifyNewNegativeCoupons_ failed: " + error.message);
@@ -393,12 +392,11 @@ function adminRunMonthlyCheckFromLiff_(lineUserId) {
 // 管理者への連絡は1日1回まで（同じ内容で何度も届かないように）。
 function notifyAdminMaintenance_(title, body) {
   try {
-    if (!ADMIN_LINE_USER_ID) return;
     const cache = CacheService.getScriptCache();
     const key = "maintenanceNotified:" + title + ":" + Utilities.formatDate(new Date(), "Asia/Tokyo", "yyyy-MM-dd");
     if (cache.get(key)) return;
     cache.put(key, "1", 86400);
-    sendPushMessage_(SpreadsheetApp.openById(MAIN_SPREADSHEET_ID), ADMIN_LINE_USER_ID, "システム点検",
+    sendTeamNotice_(SpreadsheetApp.openById(MAIN_SPREADSHEET_ID),
       "【" + title + "】\n" + body);
   } catch (error) {
     console.error("notifyAdminMaintenance_ failed: " + error.message);
