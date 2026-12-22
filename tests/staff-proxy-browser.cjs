@@ -12,7 +12,7 @@ const shotDir = process.env.SHOT_DIR;
       await page.exposeFunction('recordOpen', url => opened.push(url));
       await page.route('https://hirogari-toroku.github.io/**', r => r.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8') }));
       await page.route('https://static.line-scdn.net/**', r => r.fulfill({ contentType: 'application/javascript', body: `window.liff={init:async()=>{},isLoggedIn:()=>true,getAccessToken:()=>'dummy',getProfile:async()=>({userId:'U${'1'.repeat(32)}',displayName:'テスト'}),isInClient:()=>true,openWindow:({url})=>window.recordOpen(url)};` }));
-      const guide = { success: true, accountReady: true, guideText: '初回：6,000円\nお振込先：見本銀行 本店' };
+      const guide = { success: true, guideText: '初回：6,000円\nお振込先：見本の案内' };
       let failOnce = mode === 'register';
       await page.route('https://script.google.com/**', async r => {
         const data = r.request().postDataJSON();
@@ -29,7 +29,7 @@ const shotDir = process.env.SHOT_DIR;
       });
       await page.goto('https://hirogari-toroku.github.io/reha1/' + (mode === 'staff' ? '' : '?mode=' + mode));
       if (mode !== 'register') await page.getByRole('button', { name: '新しい利用者の代理登録・料金の案内' }).click();
-      await page.getByText('見本銀行 本店').waitFor();
+      await page.getByText('見本の案内').waitFor();
       assert.equal(await page.locator('#proxyBack').isVisible(), mode !== 'register');
 
       await page.click('#proxySubmit');

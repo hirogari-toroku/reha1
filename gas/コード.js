@@ -11643,7 +11643,6 @@ function onOpen() {
     .addItem("⚙️ スタッフ登録フォーム自動処理を設定", "setupStaffQuestionnaireAutoImportTrigger")
     .addItem("⚙️ 利用者登録フォーム自動処理を設定", "setupUserQuestionnaireAutoImportTrigger")
     .addItem("🔔 同意フォームのLINE通知を設定", "setupConsentFormNoticeTrigger")
-    .addItem("🏦 利用者へ案内する振込先を設定", "setupUserPaymentAccount")
     .addItem("🏦 口座登録フォームをスタッフマスタへ取込", "importStaffBankQuestionnaireToStaffMaster")
     .addItem("🔤 カナから口座名義を補完", "fillStaffReceiverNamesFromKana")
     .addItem("🎫 回数券を更新", "runCouponAll")

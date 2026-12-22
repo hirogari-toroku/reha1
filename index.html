@@ -2137,10 +2137,10 @@
     function showProxyGuide(data) {
       const ready = !!(data && data.success && data.guideText);
       document.getElementById("proxyGuideText").innerText = ready
-        ? data.guideText + (data.accountReady ? "" : "\n\n（振込先が未設定です。管理者へご確認ください）")
+        ? data.guideText
         : (data && data.message) || "料金と振込先を表示できませんでした。";
       const copyButton = document.getElementById("proxyGuideCopy");
-      copyButton.disabled = !(ready && data.accountReady);
+      copyButton.disabled = !ready;
       copyButton.textContent = "案内文をコピー";
     }
 

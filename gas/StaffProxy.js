@@ -2,14 +2,14 @@
 //
 // 利用者がLINE登録やフォーム入力をしなくても始められるように、スタッフが
 // 「お名前・住所・生年月日」の3つだけを入力して利用者マスタへ登録する。
-// 同じ画面で、料金と振込先（入金口座）をスタッフが見て、口頭やコピーで伝えられる。
+// 同じ画面で、料金と振込先の案内（ホームページ）をスタッフが見て、口頭やコピーで伝えられる。
 //
-// 住所・生年月日を書き込み、振込先を返すので、画面が名乗るIDは信用せず、
+// 住所・生年月日を書き込むので、画面が名乗るIDは信用せず、
 // LINEのアクセストークンで本人を確かめてからスタッフか管理者だけに許可する。
-// 振込先は公開リポジトリに書かず、スクリプトプロパティに置く（メニューから設定）。
+// 振込先の口座はホームページの「ご利用案内」にだけ載せ、ここには持たない（二重管理しない）。
 
 const USER_BIRTH_DATE_HEADER = "生年月日";
-const PAYMENT_ACCOUNT_PROPERTY = "USER_PAYMENT_ACCOUNT_TEXT";
+const PAYMENT_GUIDE_URL = "https://hirogari-reha.com/guide/#flow";
 const PAYMENT_DEADLINE_TEXT = "ご利用日の2日前まで";
 
 function staffProxyRequest_(data) {
@@ -132,9 +132,7 @@ function buildPaymentGuide_() {
     const item = NEW_PRICING_COUPON_ITEMS.find(entry => entry.label === label);
     return String(item.amount).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "円";
   };
-  const account = String(PropertiesService.getScriptProperties().getProperty(PAYMENT_ACCOUNT_PROPERTY) || "").trim();
   return {
-    accountReady: !!account,
     guideText: [
       "【ひろがり 料金とお振込のご案内】",
       "初回：" + price("初回"),
@@ -142,30 +140,9 @@ function buildPaymentGuide_() {
       "回数券（4回分）：" + price("4回セット"),
       "※1回60分。税込・交通費込みです。",
       "",
-      "お振込先：" + (account || "別途ご案内します"),
-      "ご入金の期日：" + PAYMENT_DEADLINE_TEXT
+      "ご入金：初回訪問日が決まってから、" + PAYMENT_DEADLINE_TEXT + "にお振り込みください。",
+      "お振込先：ホームページの「ご利用の流れ」に載せています。",
+      PAYMENT_GUIDE_URL
     ].join("\n")
   };
-}
-
-// 管理者メニュー：スタッフの画面に出す振込先を設定する。
-function setupUserPaymentAccount() {
-  const ui = SpreadsheetApp.getUi();
-  const props = PropertiesService.getScriptProperties();
-  const current = props.getProperty(PAYMENT_ACCOUNT_PROPERTY) || "";
-  const response = ui.prompt(
-    "利用者へ案内する振込先の設定",
-    "銀行名・支店名・種別・番号・名義を1行で入力してください。\n" +
-      "登録済みスタッフの代理登録画面に、このまま表示されます。\n\n" +
-      "いまの設定：" + (current || "未設定") + "\n（空欄のままOKを押すと変更しません）",
-    ui.ButtonSet.OK_CANCEL
-  );
-  if (response.getSelectedButton() !== ui.Button.OK) return;
-  const text = String(response.getResponseText() || "").trim();
-  if (!text) {
-    ui.alert("振込先は変更していません。");
-    return;
-  }
-  props.setProperty(PAYMENT_ACCOUNT_PROPERTY, text);
-  ui.alert("振込先を設定しました。\n\n" + buildPaymentGuide_().guideText);
 }

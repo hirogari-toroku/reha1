@@ -36,7 +36,6 @@ function setup(options = {}) {
   c.SpreadsheetApp = { flush() {}, getActiveSpreadsheet: () => ({ getSheetByName: name => (name === '利用者マスタ' ? sheet : null) }) };
   c.LockService = { getScriptLock: () => ({ tryLock: () => !options.busy, releaseLock() { released++; } }) };
   c.Utilities = { formatDate: () => '2026/12/22' };
-  c.PropertiesService = { getScriptProperties: () => ({ getProperty: key => (key === 'USER_PAYMENT_ACCOUNT_TEXT' ? options.account || '' : '') }) };
   c.userLinkVerify_ = token => (token === 'staff' ? { userId: STAFF } : token === 'admin' ? { userId: ADMIN }
     : token === 'other' ? { userId: OTHER } : c.userLinkFail_('LINEでログインし直してください。'));
   c.getStaffName_ = (_ss, id) => (id === STAFF ? '佐藤 一郎' : '未登録');
@@ -53,7 +52,7 @@ function setup(options = {}) {
 }
 
 test('staff register a user with only name, address and birth date', () => {
-  const f = setup({ account: '見本銀行 本店' });
+  const f = setup();
   const result = f.call();
   assert.equal(result.success, true, result.message);
   assert.equal(f.cell(2, '利用者名'), '鈴木 花子');
@@ -66,7 +65,7 @@ test('staff register a user with only name, address and birth date', () => {
   assert.equal(f.written.some(([row, col]) => row === 3 && col === HEADERS.indexOf('LINE連携状況（参照）') + 1), false);
   assert.equal(f.logs.length, 1); assert.equal(f.released, 1);
   assert.match(f.pushes[0], /鈴木 花子/); assert.doesNotMatch(f.pushes[0], /見本市|1945/);
-  assert.match(result.guideText, /見本銀行 本店/);
+  assert.match(result.guideText, /hirogari-reha\.com\/guide\//);
 });
 
 test('pressing twice, or an existing name, never adds a second row', () => {
@@ -78,8 +77,8 @@ test('pressing twice, or an existing name, never adds a second row', () => {
   assert.equal(f.released, 3);
 });
 
-test('only a verified staff member or admin can register or see the account', () => {
-  const f = setup({ account: '見本銀行 本店' });
+test('only a verified staff member or admin can register or see the guide', () => {
+  const f = setup();
   for (const accessToken of ['', 'bad', 'other']) {
     for (const action of ['staffRegisterUser', 'staffPaymentGuide']) {
       const result = f.call({ accessToken, action, lineUserId: STAFF });
@@ -107,13 +106,14 @@ test('a full sheet grows, and a failed notice still reports the registration as 
   assert.equal(f.cell(2, '利用者名'), '鈴木 花子');
 });
 
-test('the guide shows the agreed prices and says when the account is not set', () => {
+test('the guide shows the agreed prices and points to the website for the account', () => {
   const guide = setup().call({ action: 'staffPaymentGuide' });
-  assert.equal(guide.success, true); assert.equal(guide.accountReady, false);
+  assert.equal(guide.success, true);
   assert.match(guide.guideText, /初回：6,000円/);
   assert.match(guide.guideText, /1回 11,000円/);
   assert.match(guide.guideText, /回数券（4回分）：38,000円/);
-  assert.match(guide.guideText, /2日前まで/);
+  assert.match(guide.guideText, /初回訪問日が決まってから、ご利用日の2日前まで/);
+  assert.match(guide.guideText, /https:\/\/hirogari-reha\.com\/guide\/#flow/);
 });
 
 test('POST routes reach the verified handler and the open GET route does not', () => {
