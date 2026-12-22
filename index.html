@@ -496,6 +496,29 @@
       font-size: 17px;
     }
 
+    .proxy-panel {
+      margin-top: 12px;
+    }
+
+    .proxy-birth {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr;
+      gap: 8px;
+    }
+
+    .proxy-guide {
+      margin-top: 20px;
+      white-space: normal;
+    }
+
+    .proxy-guide-text {
+      margin: 0;
+      font: inherit;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+
     .qr-panel {
       display: grid;
       gap: 14px;
@@ -1083,6 +1106,7 @@
     <div id="manageForm">
       <button id="scheduleReload" class="secondary" type="button" onclick="loadSchedules()">予定を更新</button>
       <div id="scheduleList" class="schedule-list"></div>
+      <button id="staffProxyOpen" class="secondary hidden" type="button" onclick="openProxyPanel('manageForm')">新しい利用者の代理登録・料金の案内</button>
     </div>
 
     <div id="registerForm" class="register-form hidden">
@@ -1091,6 +1115,27 @@
         <span id="registerDescription">LINE情報を確認してから、利用申請フォームへ自動で進みます。</span>
       </div>
       <button id="registerOpenForm" class="submit" type="button" onclick="openRegistrationForm()" disabled>利用申請フォームへ進む</button>
+    </div>
+
+    <div id="proxyPanel" class="proxy-panel hidden">
+      <div class="register-card"><strong>利用者様の代理登録</strong>ご本人またはご家族に確認しながら入力してください。利用者様のLINE登録やフォーム入力は不要です。</div>
+      <label for="proxyUserName">お名前（フルネーム）</label>
+      <input type="text" id="proxyUserName" maxlength="60" autocomplete="off">
+      <label for="proxyAddress">住所</label>
+      <textarea id="proxyAddress" rows="2" maxlength="200" autocomplete="off"></textarea>
+      <label for="proxyBirthYear">生年月日</label>
+      <div class="proxy-birth">
+        <select id="proxyBirthYear" aria-label="生まれた年"></select>
+        <select id="proxyBirthMonth" aria-label="生まれた月"></select>
+        <select id="proxyBirthDay" aria-label="生まれた日"></select>
+      </div>
+      <button id="proxySubmit" class="submit" type="button" onclick="submitProxyUser()">利用者を登録</button>
+      <div id="proxyMessage" class="message" role="status"></div>
+      <div class="register-card proxy-guide">
+        <p id="proxyGuideText" class="proxy-guide-text">料金と振込先を読み込み中...</p>
+        <button id="proxyGuideCopy" class="secondary" type="button" onclick="copyProxyGuide()" disabled>案内文をコピー</button>
+      </div>
+      <button id="proxyBack" class="secondary hidden" type="button" onclick="closeProxyPanel()">元の画面へ戻る</button>
     </div>
 
     <div id="qrPanel" class="qr-panel hidden">
@@ -1104,6 +1149,7 @@
     </div>
 
     <div id="adminForm" class="hidden">
+      <button class="secondary" type="button" onclick="openProxyPanel('adminForm')">新しい利用者の代理登録・料金の案内</button>
       <div id="adminSummary" class="admin-summary">管理情報を読み込み中...</div>
       <div id="adminPendingStaffLinksSection" class="hidden">
         <div class="admin-section-title">LINE紐づけの承認待ち</div>
@@ -1955,6 +2001,10 @@
             setMessage((data && data.message) || "LINE情報の保存を確認できませんでした。");
             return data;
           }
+          if (data.registered === "staff") {
+            openProxyPanel("");
+            return data;
+          }
           if (data.registered) {
             showRegisteredNotice(data, "ご利用登録はお済みです");
             return data;
@@ -2036,6 +2086,103 @@
       document.getElementById("registerDescription").innerText = data.message || "";
       document.getElementById("registerOpenForm").classList.add("hidden");
       setMessage("");
+    }
+
+    // Staff enter a new user's name, address and birth date, so the user never needs LINE.
+    let proxySubmitting = false;
+    let proxyReturnTo = "";
+
+    function fillProxyBirthOptions() {
+      const yearSelect = document.getElementById("proxyBirthYear");
+      if (yearSelect.options.length) return;
+      const eraYear = year => {
+        const era = year >= 2019 ? ["令和", 2018] : year >= 1989 ? ["平成", 1988] : year >= 1926 ? ["昭和", 1925] : ["大正", 1911];
+        return era[0] + (year - era[1] === 1 ? "元" : year - era[1]);
+      };
+      const thisYear = new Date().getFullYear();
+      yearSelect.add(new Option("年", ""));
+      for (let year = 1912; year <= thisYear; year++) yearSelect.add(new Option(year + "（" + eraYear(year) + "）", year));
+      [["proxyBirthMonth", "月", 12], ["proxyBirthDay", "日", 31]].forEach(([id, unit, max]) => {
+        const select = document.getElementById(id);
+        select.add(new Option(unit, ""));
+        for (let n = 1; n <= max; n++) select.add(new Option(n + unit, String(n).padStart(2, "0")));
+      });
+    }
+
+    function openProxyPanel(returnTo) {
+      proxyReturnTo = returnTo;
+      fillProxyBirthOptions();
+      ["manageForm", "registerForm", "adminForm"].forEach(id => document.getElementById(id).classList.add("hidden"));
+      document.querySelector(".tabs").classList.add("hidden");
+      document.getElementById("proxyPanel").classList.remove("hidden");
+      document.getElementById("proxyBack").classList.toggle("hidden", !returnTo);
+      document.getElementById("proxyMessage").innerText = "";
+      setMessage("");
+      window.scrollTo(0, 0);
+      loadProxyGuide();
+    }
+
+    function closeProxyPanel() {
+      document.getElementById("proxyPanel").classList.add("hidden");
+      document.getElementById(proxyReturnTo).classList.remove("hidden");
+      if (proxyReturnTo === "manageForm") document.querySelector(".tabs").classList.remove("hidden");
+    }
+
+    function requestStaffProxy(action, values) {
+      return requestLiffData(new URLSearchParams(Object.assign({
+        action: action, accessToken: liff.getAccessToken() || ""
+      }, values || {})), 45000);
+    }
+
+    function showProxyGuide(data) {
+      const ready = !!(data && data.success && data.guideText);
+      document.getElementById("proxyGuideText").innerText = ready
+        ? data.guideText + (data.accountReady ? "" : "\n\n（振込先が未設定です。管理者へご確認ください）")
+        : (data && data.message) || "料金と振込先を表示できませんでした。";
+      const copyButton = document.getElementById("proxyGuideCopy");
+      copyButton.disabled = !(ready && data.accountReady);
+      copyButton.textContent = "案内文をコピー";
+    }
+
+    function loadProxyGuide() {
+      return requestStaffProxy("staffPaymentGuide").then(showProxyGuide)
+        .catch(error => showProxyGuide({ message: "料金と振込先を読み込めませんでした。開き直してください。" + error.message }));
+    }
+
+    function copyProxyGuide() {
+      const button = document.getElementById("proxyGuideCopy");
+      const done = () => { button.textContent = "コピーしました"; };
+      const failed = () => { button.textContent = "コピーできません。文字を長押ししてください"; };
+      if (!navigator.clipboard) return failed();
+      navigator.clipboard.writeText(document.getElementById("proxyGuideText").innerText).then(done, failed);
+    }
+
+    function submitProxyUser() {
+      if (proxySubmitting) return;
+      const field = id => document.getElementById(id);
+      const show = text => { field("proxyMessage").innerText = text; };
+      const userName = field("proxyUserName").value.trim();
+      const address = field("proxyAddress").value.trim();
+      const birth = ["proxyBirthYear", "proxyBirthMonth", "proxyBirthDay"].map(id => field(id).value);
+      if (!userName || !address || birth.some(part => !part)) {
+        show("お名前・住所・生年月日をすべて入力してください。");
+        return;
+      }
+      proxySubmitting = true;
+      field("proxySubmit").disabled = true;
+      show("登録中...");
+      requestStaffProxy("staffRegisterUser", { userName: userName, address: address, birthDate: birth.join("-") })
+        .then(data => {
+          show((data && data.message) || "登録結果を確認できませんでした。");
+          if (!data || !data.success) return;
+          ["proxyUserName", "proxyAddress", "proxyBirthYear", "proxyBirthMonth", "proxyBirthDay"].forEach(id => { field(id).value = ""; });
+          showProxyGuide(data);
+        })
+        .catch(error => show("通信の返答を確認できません。もう一度「利用者を登録」を押すと、登録済みかどうか分かります。" + error.message))
+        .finally(() => {
+          proxySubmitting = false;
+          field("proxySubmit").disabled = false;
+        });
     }
 
     function scheduleRegistrationFormOpen(openFn, message) {
@@ -2180,8 +2327,8 @@
           const chips = document.createElement("div");
           chips.className = "admin-chip-row";
           chips.appendChild(createAdminChip(item.userStatus || "状態未設定", item.userStatus ? "ok" : "warn"));
-          chips.appendChild(createAdminChip(item.userLiffLinked ? "利用者LIFF紐づけ済" : "利用者LIFF未紐づけ", item.userLiffLinked ? "ok" : "danger"));
-          chips.appendChild(createAdminChip(item.userMessagingLinked ? "利用者LINE連携確認済" : "利用者LINE連携未確認", item.userMessagingLinked ? "ok" : "warn"));
+          chips.appendChild(createAdminChip(item.userLiffLinked ? "利用者LIFF紐づけ済" : "利用者LIFFなし（任意）", item.userLiffLinked ? "ok" : "neutral"));
+          chips.appendChild(createAdminChip(item.userMessagingLinked ? "利用者LINE連携確認済" : "利用者LINEなし（任意）", item.userMessagingLinked ? "ok" : "neutral"));
           if (item.issueText) chips.appendChild(createAdminChip(item.issueText, "danger"));
           row.appendChild(chips);
 
@@ -3199,6 +3346,7 @@
           return loadUserSchedules();
         }
         return applyUserListData(Promise.resolve(data)).then(() => {
+          if (data.success) document.getElementById("staffProxyOpen").classList.remove("hidden");
           // commonInitは予定も一緒に返す。取得できていれば、起動時のgetSchedules二重通信を省略する。
           if (data.success && Array.isArray(data.schedules)) {
             scheduleItems = data.schedules;

@@ -105,6 +105,10 @@ function doPost(e) {
         ? userLinkRequest_(json)
         : userSelectFirstVisitRequest_(json));
     }
+    if (json.action === "staffRegisterUser" || json.action === "staffPaymentGuide") {
+      liffRequestTiming_ = { start: Date.now(), phases: [], action: json.action, lineUserId: "" };
+      return liffResponse_({}, staffProxyRequest_(json));
+    }
     return doGet({
       parameter: json
     });
@@ -936,14 +940,17 @@ function logUserLiffLogin_(lineUserId, displayName) {
 
 function logRegisterLiffLogin_(lineUserId, displayName) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const registered = findRegisteredAccountKind_(ss, lineUserId);
+  const registered = ADMIN_LINE_USER_ID && ADMIN_LINE_USER_ID === String(lineUserId || "").trim()
+    ? "staff"
+    : findRegisteredAccountKind_(ss, lineUserId);
   if (registered === "user") {
     return { success: true, registered: registered,
       message: "すでにご利用登録がお済みです。ご予約の確認は、メニューの「予約確認」から開いてください。" };
   }
+  // スタッフ（と管理者）は止めずに、利用者の代理登録画面へ進める。
   if (registered === "staff") {
-    return { success: true, registered: registered,
-      message: "スタッフとして登録済みのLINEです。新しく利用登録する必要はありません。" };
+    return { success: true, registered: "staff",
+      message: "スタッフの方は、利用者様の代理登録ができます。" };
   }
   return saveRegistrationContact_(ss, lineUserId, displayName);
 }
@@ -9203,7 +9210,7 @@ function getAdminRelationshipData_(ss) {
     if (!userName) relationIssues.push("利用者名なし");
     if (!staff.id) relationIssues.push("スタッフID未設定");
     if (!user.id) relationIssues.push("利用者ID未設定");
-    if (!user.userLiffLinked) relationIssues.push("利用者LINE未紐づけ");
+    // 利用者のLINE連携は任意（2026-12-22）。なくても訪問を始められるので、問題として数えない。
 
     const relationship = {
       rowNumber: index + 2,
@@ -9796,10 +9803,10 @@ function buildAssignmentStartChecklist_(ss, staff, user, context) {
     {
       key: "userLine",
       label: "利用者LINE",
-      status: user && user.userLiffLinked ? "ok" : "warn",
+      status: user && user.userLiffLinked ? "ok" : "pending",
       message: user && user.userLiffLinked
         ? "本人・家族のLINE連携を確認済みです。"
-        : "利用者LINE連携の本人・家族確認と連携状態を確認してください。"
+        : "LINE連携なし（任意）。なくても訪問を始められます。日程と入金は担当スタッフから直接お伝えください。"
     },
     {
       key: "userStatus",
@@ -11636,6 +11643,7 @@ function onOpen() {
     .addItem("⚙️ スタッフ登録フォーム自動処理を設定", "setupStaffQuestionnaireAutoImportTrigger")
     .addItem("⚙️ 利用者登録フォーム自動処理を設定", "setupUserQuestionnaireAutoImportTrigger")
     .addItem("🔔 同意フォームのLINE通知を設定", "setupConsentFormNoticeTrigger")
+    .addItem("🏦 利用者へ案内する振込先を設定", "setupUserPaymentAccount")
     .addItem("🏦 口座登録フォームをスタッフマスタへ取込", "importStaffBankQuestionnaireToStaffMaster")
     .addItem("🔤 カナから口座名義を補完", "fillStaffReceiverNamesFromKana")
     .addItem("🎫 回数券を更新", "runCouponAll")
