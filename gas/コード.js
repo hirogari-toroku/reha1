@@ -120,6 +120,13 @@ function doPost(e) {
   const resultSheet = ss.getSheetByName(VISIT_RESULT_SHEET_NAME);
 
   events.forEach(event => {
+    // グループの会話は訪問の報告ではないので、実績・予定の登録、返信、記録のどれもしない。
+    const sourceType = event.source && event.source.type;
+    if (sourceType === "group" || sourceType === "room") {
+      recordLineGroup_(ss, event);
+      return;
+    }
+
     if (event.type === "follow") {
       const receivedAt = new Date();
       const userId = event.source && event.source.userId ? event.source.userId : "";
