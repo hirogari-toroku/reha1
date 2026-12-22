@@ -10582,12 +10582,9 @@ function runUserQuestionnaireAutoImportCore_(event) {
   };
 }
 
-// 利用申請フォームの回答を管理者のLINEへ知らせる。送るのは氏名と自動処理の結果だけ。
+// 利用申請フォームの回答をLINEで知らせる（送り先は GroupChat.js の sendTeamNotice_）。送るのは氏名と自動処理の結果だけ。
 function notifyAdminUserQuestionnaireSubmitted_(ss, userName, status, errorMessage) {
   try {
-    if (!ADMIN_LINE_USER_ID) {
-      return { success: false, message: "管理者のLINEユーザーIDが未設定です。" };
-    }
     const name = String(userName || "").trim() || "（氏名未取得）";
     const lines = [
       "【新規の利用申請】",
@@ -10599,7 +10596,7 @@ function notifyAdminUserQuestionnaireSubmitted_(ss, userName, status, errorMessa
       lines.push("「" + USER_REGISTRATION_LOG_SHEET_NAME + "」シートのエラー内容を確認してください。");
     }
     lines.push("内容はフォームの回答シートと「利用者マスタ」で確認してください。");
-    const result = sendPushMessage_(ss, ADMIN_LINE_USER_ID, "管理者通知", lines.join("\n"));
+    const result = sendTeamNotice_(ss, lines.join("\n"));
     return {
       success: !!(result && result.success),
       message: result && result.message ? result.message : (result && result.success ? "管理者へ通知しました。" : "管理者への通知に失敗しました。")
@@ -10635,13 +10632,17 @@ function runStaffQuestionnaireAutoImportCore_(event) {
     errorMessage: errorMessage
   });
 
+  // 通知に失敗しても取込は終わっているので、結果だけ返して処理は止めない。
+  const noticeResult = notifyStaffQuestionnaireSubmitted_(ss, staffName, status);
+
   return {
     success: status === "完了",
     status: status,
     staffName: staffName,
     importResult: importResult,
     folderResult: folderResult,
-    errorMessage: errorMessage
+    errorMessage: errorMessage,
+    noticeResult: noticeResult
   };
 }
 
@@ -11650,6 +11651,7 @@ function onOpen() {
     .addItem("⚙️ スタッフ登録フォーム自動処理を設定", "setupStaffQuestionnaireAutoImportTrigger")
     .addItem("⚙️ 利用者登録フォーム自動処理を設定", "setupUserQuestionnaireAutoImportTrigger")
     .addItem("🔔 同意フォームのLINE通知を設定", "setupConsentFormNoticeTrigger")
+    .addItem("🔔 新規申請・同意のLINE通知先を選ぶ", "setupNoticeGroup")
     .addItem("🏦 口座登録フォームをスタッフマスタへ取込", "importStaffBankQuestionnaireToStaffMaster")
     .addItem("🔤 カナから口座名義を補完", "fillStaffReceiverNamesFromKana")
     .addItem("🎫 回数券を更新", "runCouponAll")

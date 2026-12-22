@@ -118,12 +118,18 @@ function countLinePushMessages_(ss, monthKey) {
   let failed = 0;
   let excludedTestFailures = 0;
   const reasons = {};
+  let groupMembers = 0;
   values.forEach(row => {
     const at = row[0];
     if (!(Object.prototype.toString.call(at) === "[object Date]") || isNaN(at.getTime())) return;
     if (Utilities.formatDate(at, "Asia/Tokyo", "yyyy-MM") !== monthKey) return;
     const direction = String(row[1] || "").trim();
-    if (direction === "送信") sent++;
+    if (direction === "送信") {
+      // グループへの送信は、1回でも人数分の通数になる。
+      const toGroup = /^C[0-9a-f]{32}$/.test(String(row[3] || "").trim());
+      if (toGroup && !groupMembers) groupMembers = getNoticeGroupMemberCount_();
+      sent += toGroup ? groupMembers : 1;
+    }
     else if (direction === "送信失敗") {
       if (isTestLineRecipient_(row[3])) {
         excludedTestFailures++;
@@ -146,12 +152,12 @@ function countLinePushMessages_(ss, monthKey) {
 
 function isTestLineRecipient_(to) {
   const id = String(to || "").trim();
-  return id !== "" && !/^U[0-9a-f]{32}$/.test(id);
+  return id !== "" && !/^[UC][0-9a-f]{32}$/.test(id);
 }
 
 // 失敗理由をまとめる。LINEユーザーIDや氏名はまとめ結果に残さない。
 function summarizePushFailureReason_(message) {
-  const text = String(message || "").replace(/U[0-9a-f]{32}/g, "（ID）").trim();
+  const text = String(message || "").replace(/[UC][0-9a-f]{32}/g, "（ID）").trim();
   if (!text) return "理由不明";
   if (text.indexOf("LINE_CHANNEL_ACCESS_TOKEN") !== -1) return "チャネルアクセストークン未設定";
   if (/LINEユーザーID(が)?未登録/.test(text)) return "送信先のLINEユーザーID未登録";

@@ -8,7 +8,7 @@ const path = require('node:path');
 // 「お名前・説明者・送信日時」だけの通知が1通届くことを確かめる。
 function setup(options = {}) {
   const c = vm.createContext({ console });
-  for (const f of ['コード.js', 'ConsentNotice.js']) {
+  for (const f of ['コード.js', 'ConsentNotice.js', 'GroupChat.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas', f), 'utf8'), c);
   }
   const ss = { getSheetByName: () => null, getName: () => '同意フォーム（回答）' };

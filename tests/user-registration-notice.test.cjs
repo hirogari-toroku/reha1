@@ -8,7 +8,9 @@ const path = require('node:path');
 // 取込本体（利用者マスタ取込など）は差し替えて、通知と記録の順序・内容だけを見る。
 function setup(options = {}) {
   const c = vm.createContext({ console });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/コード.js'), 'utf8'), c);
+  for (const f of ['コード.js', 'GroupChat.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas', f), 'utf8'), c);
+  }
   const ss = { getSheetByName: () => null };
   c.SpreadsheetApp = { getActiveSpreadsheet: () => ss, openById: () => ss, flush() {} };
   const logs = [];

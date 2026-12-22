@@ -1,4 +1,5 @@
-// 重要事項説明の同意フォームに回答が届いたら、管理者のLINEへ1通知らせる（2026-12-19）。
+// 重要事項説明の同意フォームに回答が届いたら、LINEで1通知らせる（2026-12-19）。
+// 送り先は GroupChat.js の sendTeamNotice_（選んだグループ。未設定なら管理者）。
 //
 // 仕組みは利用者登録フォームと同じ：フォームの回答先スプレッドシートに「フォーム送信時」トリガーを付ける。
 // FormApp を使わないので、スクリプトに新しい権限（再承認）は要らない。
@@ -16,12 +17,9 @@ function handleConsentFormSubmit(e) {
 
 function notifyAdminConsentFormSubmitted_(event) {
   try {
-    if (!ADMIN_LINE_USER_ID) {
-      return { success: false, message: "管理者のLINEユーザーIDが未設定です。" };
-    }
     const ss = SpreadsheetApp.openById(MAIN_SPREADSHEET_ID);
     const text = buildConsentFormNoticeText_(event);
-    const result = sendPushMessage_(ss, ADMIN_LINE_USER_ID, "管理者通知", text);
+    const result = sendTeamNotice_(ss, text);
     return {
       success: !!(result && result.success),
       message: result && result.message ? result.message : (result && result.success ? "管理者へ通知しました。" : "管理者への通知に失敗しました。")
@@ -91,7 +89,7 @@ function setupConsentFormNoticeTrigger() {
     "同意フォームの回答先スプレッドシートのURLを貼ってください。\n" +
       "（フォームの「回答」タブ →「スプレッドシートにリンク」で作ったもの）\n" +
       (current ? "空欄のままOKを押すと、いま登録されているシートで付け直します。\n" : "") +
-      "\n回答が届くたびに、管理者のLINEへ「お名前・説明者・送信日時」だけを1通送ります。",
+      "\n回答が届くたびに、通知先のLINEへ「お名前・説明者・送信日時」だけを1通送ります。",
     ui.ButtonSet.OK_CANCEL
   );
   if (response.getSelectedButton() !== ui.Button.OK) {
@@ -135,6 +133,6 @@ function setupConsentFormNoticeTriggerCore_(spreadsheetId) {
       "回答先：" + sourceSs.getName() + "\n" +
       "既存トリガー削除：" + deletedCount + "件\n" +
       "新規トリガー作成：1件\n" +
-      "次回以降、同意フォームに回答が届くと管理者のLINEへ1通送ります。"
+      "次回以降、同意フォームに回答が届くと通知先のLINEへ1通送ります。"
   };
 }
