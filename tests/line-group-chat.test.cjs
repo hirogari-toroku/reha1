@@ -35,7 +35,7 @@ function setup(status = 200) {
 
 test('group messages never become visits, schedules, registrations, replies or log text', () => {
   const f = setup();
-  for (const text of ['山田花子様 終了', '山田花子 12/25', '1', '4', 'おつかれさまです']) assert.equal(f.say(text), 'OK');
+  for (const text of ['山田太郎様 終了', '山田太郎 12/25', '1', '4', 'おつかれさまです']) assert.equal(f.say(text), 'OK');
   assert.deepEqual(f.touched, []);
   assert.deepEqual(f.rows, []);
   assert.equal(f.fetches.filter(u => /reply|push/.test(u)).length, 0);
@@ -62,7 +62,7 @@ test('a group LINE does not confirm is not noted, and is retried later', () => {
 
 test('multi-person rooms are ignored, and one-to-one messages still work', () => {
   const f = setup();
-  f.say('山田花子様 終了', { type: 'room', roomId: 'R1', userId: 'U1' });
+  f.say('山田太郎様 終了', { type: 'room', roomId: 'R1', userId: 'U1' });
   assert.deepEqual([f.touched, f.logs, f.fetches], [[], [], []]);
   f.say('こんにちは', { type: 'user', userId: 'U1' });
   assert.ok(f.touched.includes('parseVisitResult_'));
