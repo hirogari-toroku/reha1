@@ -1,4 +1,4 @@
-// Blank policies preserve pre-existing contracts. Newly imported records require review.
+// Blank policies preserve pre-existing contracts. New users are 新料金; newly imported staff require review.
 const PRICING_POLICY_VERSION = "2026-09-15-v3";
 const USER_PRICING_HEADER = "利用料金区分";
 const STAFF_PRICING_HEADER = "報酬区分";

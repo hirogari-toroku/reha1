@@ -198,3 +198,26 @@ test('test-user exclusion only matches the canonical placeholder name, not any g
   assert.equal(c.isTestUserName_('テスト太郎'), false);
   assert.equal(c.isTestUserName_(''), false);
 });
+test('a user imported from the form starts as 新料金 and existing users keep their own policy', () => {
+  const c = context();
+  const master = [['利用者名', '利用料金区分'], ['既存 太郎', ''], ['確認 花子', '要確認']];
+  const answers = [['タイムスタンプ', '氏名'], ['', '既存太郎'], ['', '確認花子'], ['', '山田 花子']];
+  const fake = rows => ({
+    getLastRow: () => rows.length,
+    getLastColumn: () => rows[0].length,
+    getDataRange: () => ({ getValues: () => rows.map(row => row.slice()) }),
+    getRange: (r, col, h, w) => ({
+      getValues: () => rows.slice(r - 1, r - 1 + h).map(row => row.slice(col - 1, col - 1 + w)),
+      setValues: added => { assert.equal(r, rows.length + 1); added.forEach(row => rows.push(Array.from(row))); }
+    })
+  });
+  c.getUserQuestionnaireSourceSheet_ = () => fake(answers);
+  c.ensureUserMasterBaseColumns_ = () => {};
+  c.ensureUserMasterIds_ = () => ({ addedCount: 1 });
+  c.ensureLineUserDirectorySheet_ = () => ({});
+  c.updateLineUserDirectoryLinksWithoutAlert_ = () => {};
+  const userSheet = fake(master);
+  const result = c.importUserQuestionnaireToUserMasterCore_({ getSheetByName: () => userSheet });
+  assert.equal(result.addedCount, 1);
+  assert.deepEqual(master, [['利用者名', '利用料金区分'], ['既存 太郎', ''], ['確認 花子', '要確認'], ['山田 花子', '新料金']]);
+});

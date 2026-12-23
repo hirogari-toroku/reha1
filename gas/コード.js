@@ -8536,7 +8536,8 @@ function importUserQuestionnaireToUserMasterCore_(ss) {
     const headerMap = getHeaderColumnMap_(userSheet);
 
     setRowValueByHeaders_(row, headerMap, ["利用者名", "氏名", "名前"], userName, 0);
-    setRowValueByHeaders_(row, headerMap, [USER_PRICING_HEADER], PENDING_PRICING, -1);
+    // 新規の利用者はすべて新料金（2026-12-23 決定）。マスタにいる既存の利用者は上で飛ばすので、区分は変わらない。
+    setRowValueByHeaders_(row, headerMap, [USER_PRICING_HEADER], NEW_PRICING, -1);
     setRowValueByHeaders_(row, headerMap, ["住所", "ご住所"], getQuestionnaireValue_(sourceRow, sourceHeaderMap, ["住所", "ご住所"], 2), -1);
     setRowValueByHeaders_(row, headerMap, ["電話番号", "電話", "連絡先"], getQuestionnaireValue_(sourceRow, sourceHeaderMap, ["電話番号", "電話", "連絡先"], 3), -1);
     setRowValueByHeaders_(row, headerMap, ["病名もしくは症状", "病名・症状", "症状"], getQuestionnaireValue_(sourceRow, sourceHeaderMap, ["病名もしくは症状", "病名・症状", "症状"], 4), -1);
