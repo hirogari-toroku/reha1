@@ -8147,8 +8147,16 @@ function getScheduleVisitNote_(item) {
 }
 
 function parseComparisonDate_(value, fallbackDate) {
+  const hasBase = Object.prototype.toString.call(fallbackDate) === "[object Date]" && !isNaN(fallbackDate.getTime());
+
   if (Object.prototype.toString.call(value) === "[object Date]" && !isNaN(value.getTime())) {
-    return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+    const date = new Date(value.getFullYear(), value.getMonth(), value.getDate());
+    // Dates are written as "M/d", and Sheets turns that into a date in the year of writing.
+    // So a date in the same year as the registration may really belong to the next or previous
+    // year. A different year means it was entered with a year (or already adjusted): keep it.
+    return hasBase && date.getFullYear() === fallbackDate.getFullYear()
+      ? adjustMonthDayYear_(date, fallbackDate)
+      : date;
   }
 
   const text = String(value || "").trim();
@@ -8161,18 +8169,8 @@ function parseComparisonDate_(value, fallbackDate) {
 
   const md = text.match(/^(\d{1,2})[\/月](\d{1,2})日?/);
   if (md) {
-    const base = Object.prototype.toString.call(fallbackDate) === "[object Date]" && !isNaN(fallbackDate.getTime())
-      ? fallbackDate
-      : new Date();
-    // "M/d" has no year. Pick the year that puts the date within 4 months before to 8
-    // months after the base (registration/recorded) date: bookings are made ahead, and
-    // back-dated records are recent. This keeps a January visit booked in December (or a
-    // late-December visit recorded in January) from landing a year off.
-    const DAY_MS = 24 * 60 * 60 * 1000;
-    const date = new Date(base.getFullYear(), Number(md[1]) - 1, Number(md[2]));
-    if (date.getTime() < base.getTime() - 120 * DAY_MS) date.setFullYear(date.getFullYear() + 1);
-    else if (date.getTime() >= base.getTime() + 245 * DAY_MS) date.setFullYear(date.getFullYear() - 1);
-    return date;
+    const base = hasBase ? fallbackDate : new Date();
+    return adjustMonthDayYear_(new Date(base.getFullYear(), Number(md[1]) - 1, Number(md[2])), base);
   }
 
   const date = new Date(text);
@@ -8181,6 +8179,17 @@ function parseComparisonDate_(value, fallbackDate) {
   }
 
   return null;
+}
+
+// "M/d" has no year. Pick the year that puts the date within 4 months before to 8
+// months after the base (registration/recorded) date: bookings are made ahead, and
+// back-dated records are recent. This keeps a January visit booked in December (or a
+// late-December visit recorded in January) from landing a year off.
+function adjustMonthDayYear_(date, base) {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  if (date.getTime() < base.getTime() - 120 * DAY_MS) date.setFullYear(date.getFullYear() + 1);
+  else if (date.getTime() >= base.getTime() + 245 * DAY_MS) date.setFullYear(date.getFullYear() - 1);
+  return date;
 }
 
 function formatComparisonTime_(value) {
