@@ -80,7 +80,7 @@ function staffRegisterUser_(ss, operator, data) {
         message: userName + " 様は、すでに登録されています。今登録した方なら完了しています。同姓同名の別の方は、管理者へご連絡ください。" };
     }
 
-    const rowNumber = sheet.getLastRow() + 1;
+    const rowNumber = nextUserMasterRow_(sheet, nameCol);
     if (rowNumber > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 20);
     // 参照用の数式が入った列に触れないよう、必要なセルだけを書く。氏名は最後に書く
     // （途中で失敗しても、氏名のない行は利用者として扱われない）。

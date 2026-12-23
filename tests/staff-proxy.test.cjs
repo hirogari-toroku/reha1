@@ -123,3 +123,13 @@ test('POST routes reach the verified handler and the open GET route does not', (
   assert.equal(f.c.doPost({ postData: { contents: JSON.stringify(body) } }).success, true);
   assert.equal(f.c.doGet({ parameter: body }).success, false);
 });
+
+test('a new user goes right after the last named row even when formula-only rows continue below', () => {
+  const f = setup();
+  for (let i = 0; i < 5; i++) f.rows.push(HEADERS.map(h => (h === 'LINE連携状況（参照）' ? '式' : '')));
+  const result = f.call();
+  assert.equal(result.success, true, result.message);
+  assert.equal(f.cell(2, '利用者名'), '鈴木 花子');
+  assert.equal(f.cell(2, 'LINE連携状況（参照）'), '式');
+  assert.equal(f.rows.length, 7);
+});

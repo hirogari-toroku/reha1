@@ -8550,11 +8550,15 @@ function importUserQuestionnaireToUserMasterCore_(ss) {
     existingUsers[userKey] = true;
   }
 
-  if (rows.length > 0) {
-    userSheet
-      .getRange(userSheet.getLastRow() + 1, 1, rows.length, rows[0].length)
-      .setValues(rows);
-  }
+  // 値のあるセルだけを書く。空欄まで書くと、その行に入っている計算式（退院からの日数など）が消える。
+  const firstRow = nextUserMasterRow_(userSheet, nameCol);
+  const lastNewRow = firstRow + rows.length - 1;
+  if (lastNewRow > userSheet.getMaxRows()) userSheet.insertRowsAfter(userSheet.getMaxRows(), lastNewRow - userSheet.getMaxRows());
+  const updates = [];
+  rows.forEach((row, index) => row.forEach((value, col) => {
+    if (value !== "") updates.push({ rowNumber: firstRow + index, column: col + 1, value: value });
+  }));
+  applyCellUpdates_(userSheet, updates);
 
   const idResult = ensureUserMasterIds_(ss);
   updateLineUserDirectoryLinksWithoutAlert_(ss, ensureLineUserDirectorySheet_(ss));
@@ -8868,6 +8872,18 @@ function ensureAnyHeaderColumn_(sheet, headerNames, defaultHeaderName) {
   const existingCol = getColumnIndex_(headerMap, headerNames, -1);
   if (existingCol >= 0) return existingCol;
   return ensureHeaderColumn_(sheet, defaultHeaderName);
+}
+
+// 次の利用者を書く行。氏名が入っている最後の行の次を返す。
+// 計算式だけの行も getLastRow() に数えられ、新しい利用者がずっと下の行に入ってしまうため使わない（2026-12-23）。
+function nextUserMasterRow_(sheet, nameCol) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 2;
+  const names = sheet.getRange(2, nameCol + 1, lastRow - 1, 1).getValues();
+  for (let i = names.length - 1; i >= 0; i--) {
+    if (String(names[i][0] || "").trim()) return i + 3;
+  }
+  return 2;
 }
 
 function createBlankUserMasterRow_(sheet) {
