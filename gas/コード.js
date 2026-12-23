@@ -8103,13 +8103,16 @@ function getScheduleVisitComparisonItem_(comparisonMap, date, staffName, userNam
   return comparisonMap[key];
 }
 
-function getScheduleVisitStatus_(item) {
+// 当日以降で実績がまだない予定は「予定」。「未実施」は、日が過ぎても実績がないものだけにする。
+function getScheduleVisitStatus_(item, now) {
+  const base = now || new Date();
+  const today = new Date(base.getFullYear(), base.getMonth(), base.getDate());
   const hasStart = item.startTimes.length > 0;
   const hasEnd = item.endTimes.length > 0;
   const hasVisit = hasStart || hasEnd || item.otherVisitTypes.length > 0;
 
   if (item.planned && hasStart && hasEnd) return "OK";
-  if (item.planned && !hasVisit) return "未実施";
+  if (item.planned && !hasVisit) return item.date.getTime() >= today.getTime() ? "予定" : "未実施";
   if (!item.planned && hasVisit) return "予定外";
   if (item.planned && hasVisit) return "不完全";
 
@@ -8230,6 +8233,11 @@ function formatScheduleVisitComparisonSheet_(sheet, columnCount) {
     SpreadsheetApp.newConditionalFormatRule()
       .whenFormulaSatisfied('=$H2="OK"')
       .setBackground("#dff6e5")
+      .setRanges([statusRange])
+      .build(),
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied('=$H2="予定"')
+      .setBackground("#e8f1fb")
       .setRanges([statusRange])
       .build(),
     SpreadsheetApp.newConditionalFormatRule()

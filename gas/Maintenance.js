@@ -43,7 +43,21 @@ function runDailyBackup() {
     // ログに残せなくてもバックアップ自体の結果は返す。
   }
   if (!result.success) notifyAdminMaintenance_("バックアップ失敗", result.message);
+  refreshScheduleVisitComparisonDaily_();
   return result;
+}
+
+// 「予定・実績照合」を毎朝作り直し、前日までの実績を反映する。バックアップのあとに動かし、
+// 失敗してもバックアップの結果は変えない。登録済みの予定・実績は読むだけで書き換えない。
+function refreshScheduleVisitComparisonDaily_() {
+  try {
+    const result = updateScheduleVisitComparisonCore_(SpreadsheetApp.openById(MAIN_SPREADSHEET_ID));
+    if (!result.success) console.error("refreshScheduleVisitComparisonDaily_: " + result.message);
+    return result;
+  } catch (error) {
+    console.error("refreshScheduleVisitComparisonDaily_ failed: " + error.message);
+    return { success: false, message: error.message };
+  }
 }
 
 // 新しい順に BACKUP_KEEP_GENERATIONS 件だけ残し、それより古いコピーをゴミ箱へ移す。
