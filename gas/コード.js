@@ -7511,13 +7511,17 @@ function addTestUserForAllStaff() {
 /**
  * LIFF起動時に読む軽量マスタを作成・更新する
  */
-function updateLiffDisplayMaster(suppressAlert) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+function updateLiffDisplayMaster(suppressAlert, targetSs) {
+  // フォーム送信トリガーでは「開いているシート」がフォームの回答シートになるため、本体シートを引数で受け取る。
+  const ss = targetSs || SpreadsheetApp.getActiveSpreadsheet();
   const staffSheet = ss.getSheetByName(STAFF_SHEET_NAME);
   const staffUserSheet = ss.getSheetByName(STAFF_USER_MASTER_SHEET_NAME);
 
   if (!staffSheet || !staffUserSheet) {
-    SpreadsheetApp.getUi().alert("スタッフマスタ、またはスタッフ利用者マスタがありません。");
+    const message = "スタッフマスタ、またはスタッフ利用者マスタがありません。";
+    // 自動処理からは画面を出せないので、原因が分かるエラーとして返す。
+    if (suppressAlert) throw new Error("LIFF表示用マスタの更新：" + message);
+    SpreadsheetApp.getUi().alert(message);
     return;
   }
 
@@ -10499,11 +10503,12 @@ function runUserQuestionnaireAutoImportCore_(event) {
 
   try {
     importResult = importUserQuestionnaireToUserMasterCore_(ss);
+    if (importResult.success === false) throw new Error(importResult.message);
     updateLineUserDirectoryLinksWithoutAlert_(ss, ensureLineUserDirectorySheet_(ss));
     lineApplyResult = applyLineUserDirectoryToMastersCore_(ss);
     idResult = setupMasterIdColumnsCore_(ss);
     // 紹介者管理は2026-10-24に廃止（フォームの「紹介者」質問も削除済み）。自動処理では何もしない。
-    updateLiffDisplayMaster(true);
+    updateLiffDisplayMaster(true, ss);
   } catch (error) {
     status = "失敗";
     errorMessage = error.message;
@@ -10523,7 +10528,8 @@ function runUserQuestionnaireAutoImportCore_(event) {
 
   // 回答が届いたことを管理者へLINEで知らせる（2026-12-04）。氏名だけを載せ、住所・電話・病名は送らない。
   // 通知に失敗しても取込は終わっているので、結果だけ返して処理は止めない。
-  const noticeResult = notifyAdminUserQuestionnaireSubmitted_(ss, userName, status, errorMessage);
+  const noticeResult = notifyAdminUserQuestionnaireSubmitted_(
+    ss, userName, status, !!(importResult && importResult.success !== false));
 
   return {
     success: status === "完了",
@@ -10539,14 +10545,16 @@ function runUserQuestionnaireAutoImportCore_(event) {
 }
 
 // 利用申請フォームの回答をLINEで知らせる（送り先は GroupChat.js の sendTeamNotice_）。送るのは氏名と自動処理の結果だけ。
-function notifyAdminUserQuestionnaireSubmitted_(ss, userName, status, errorMessage) {
+function notifyAdminUserQuestionnaireSubmitted_(ss, userName, status, imported) {
   try {
     const name = String(userName || "").trim() || "（氏名未取得）";
     const lines = [
       "【新規の利用申請】",
       "利用申請フォームに回答がありました。",
       "氏名：" + name,
-      "自動処理：" + (status === "完了" ? "完了（利用者マスタへ取込済み）" : "失敗")
+      "自動処理：" + (status === "完了"
+        ? "完了（利用者マスタへ取込済み）"
+        : (imported ? "一部失敗（利用者マスタへは取込済み。その後の更新で失敗）" : "失敗（利用者マスタへの取込を確認できません）"))
     ];
     if (status !== "完了") {
       lines.push("「" + USER_REGISTRATION_LOG_SHEET_NAME + "」シートのエラー内容を確認してください。");
