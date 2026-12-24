@@ -7,6 +7,7 @@ const path = require('node:path');
 function context() {
   const c = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/コード.js'), 'utf8'), c);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/BankDeposits.js'), 'utf8'), c);
   return c;
 }
 

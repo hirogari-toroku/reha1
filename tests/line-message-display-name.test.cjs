@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-const code=fs.readFileSync(path.join(__dirname,'../gas/コード.js'),'utf8');
+const code=['コード.js','BankDeposits.js'].map(f=>fs.readFileSync(path.join(__dirname,'../gas',f),'utf8')).join('\n');
 test('LINE log preserves existing five columns and appends display name separately',()=>{
   const c=vm.createContext({});vm.runInContext(code,c);
   const rows=[],ss={getSheetByName:()=>({appendRow:r=>rows.push(Array.from(r))})};

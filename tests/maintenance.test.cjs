@@ -27,7 +27,7 @@ function makeSheet(rows) {
 
 function setup(sheets) {
   const c = vm.createContext({ console });
-  for (const name of ['コード.js', 'Maintenance.js', 'GroupChat.js']) {
+  for (const name of ['コード.js', 'Maintenance.js', 'GroupChat.js', 'BankDeposits.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas', name), 'utf8'), c);
   }
   const store = {};

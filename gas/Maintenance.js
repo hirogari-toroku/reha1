@@ -338,6 +338,7 @@ function runMonthlyMaintenanceCheck() {
 
   notifyNewNegativeCoupons_(results[0].negativeUsers);
   notifyLinePushWarningOnce_(results[0]);
+  checkBankDepositHeartbeat_(ss);
   return { success: true, checks: results };
 }
 

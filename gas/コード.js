@@ -98,6 +98,7 @@ function doPost(e) {
     : {};
 
   if (json.action) {
+    if (json.action === "bankDeposits") return liffResponse_({}, bankDepositRequest_(json));
     if (json.action === "liffDiagnostic") return liffResponse_({}, recordLiffDiagnostic_(json));
     if (json.action === "userLinkSchedules" || json.action === "userSelectFirstVisit") {
       liffRequestTiming_ = { start: Date.now(), phases: [], action: json.action, lineUserId: "" };
@@ -209,7 +210,13 @@ function doPost(e) {
     // 未登録の送信者（利用者・家族など）には、このシステムからは返信しない。返信は公式アカウントの
     // 自動返信に任せ、IDは上のLINEユーザー一覧と送受信ログに記録済み。スタッフは最初に登録するため、
     // 未登録スタッフ向けの案内は不要。
+    // 例外として、LINE連携済みの本人・家族が「入金」と送ったときだけ、入金の状況を返す（BankDeposits.js）。
     if (!isRegisteredStaff) {
+      const depositReply = bankDepositReply_(ss, userId, text);
+      if (depositReply) {
+        replyMessages.push({ replyToken, userId, staffName: displayName, message: depositReply });
+        return;
+      }
       logStaffLookupFailure_(ss, userId, text);
       return;
     }
@@ -6533,6 +6540,9 @@ function importGmoRows_(ss, rows) {
     const balance = Number(row[4]) || 0;
     const memo = row[5] || "";
 
+    // 銀行から自動で取り込む期間の入金は、CSVからは入れない（二重に数えないため）。
+    if (inAmount > 0 && isBankDepositAutoDate_(tradeDate)) continue;
+
     const key = makeNyushukkinKey_(tradeDate, summary, inAmount, outAmount, balance);
     if (existingKeys[key]) continue;
 
@@ -6658,6 +6668,8 @@ function dedupeNyushukkinRows_(ss) {
 
   for (let i = 1; i < values.length; i++) {
     const row = values[i];
+    // 銀行の明細IDがある行は、IDで重複を防いでいる。同じ日の同じ金額でも別の入金なので消さない。
+    if (row[8]) continue;
     const key = makeNyushukkinKey_(
       row[0],
       row[1],
@@ -6713,6 +6725,8 @@ function reconcileNyushukkinUsersCore_(ss) {
     const inAmount = Number(values[i][2]) || 0;
 
     if (inAmount <= 0) continue;
+    // 自動取り込みで「要確認」にした入金は、人が確かめて「照合済」にするまで変えない。
+    if (String(values[i][7] || "") === BANK_DEPOSIT_REVIEW) continue;
 
     const normalized = normalizeKana_(summary);
     let matchedUser = "";
@@ -11659,6 +11673,8 @@ function onOpen() {
       .addSeparator()
       .addItem("🔔 同意フォームのLINE通知を設定", "setupConsentFormNoticeTrigger")
       .addItem("🔔 LINE通知先のグループを選ぶ", "setupNoticeGroup")
+      .addItem("🏦 入金の自動取り込みを設定", "setupBankDepositImport")
+      .addItem("🏦 入金のお知らせを切り替え（お試し／本番）", "toggleBankDepositNotice")
       .addSeparator()
       .addItem("🆔 マスタID列を整える", "setupMasterIdColumns")
       .addItem("📘 重要事項説明マスタを整える", "setupImportantInfoMasterSheet")

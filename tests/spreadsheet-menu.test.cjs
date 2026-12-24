@@ -31,8 +31,8 @@ test('the spreadsheet menu shows the everyday items first and keeps every action
   assert.deepEqual(menu.subMenus.map(sub => sub.name), ['困ったとき・個別の処理', '初期設定（普段は使わない）']);
 
   const all = menu.items.concat(...menu.subMenus.map(sub => sub.items));
-  assert.equal(all.length, 27);
-  assert.equal(new Set(all.map(item => item.fn)).size, 27, 'no action is listed twice');
+  assert.equal(all.length, 29);
+  assert.equal(new Set(all.map(item => item.fn)).size, 29, 'no action is listed twice');
   all.forEach(item => {
     assert.equal(typeof vm.runInContext('typeof ' + item.fn + ' === "function" ? ' + item.fn + ' : null', c), 'function', item.label);
   });

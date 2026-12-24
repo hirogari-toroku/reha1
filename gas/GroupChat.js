@@ -70,6 +70,13 @@ function sendTeamNotice_(ss, text) {
   return sendPushMessage_(ss, ADMIN_LINE_USER_ID, "管理者通知", text);
 }
 
+// お試し中の通知を、グループには出さず管理者1人だけに送る（BankDeposits.js のお試し専用）。
+// ふだんの運営向け通知は、必ず上の sendTeamNotice_ を使う。
+function sendAdminTrialNotice_(ss, text) {
+  if (!ADMIN_LINE_USER_ID) return { success: false, message: "管理者のLINEユーザーIDが未設定です。" };
+  return sendPushMessage_(ss, ADMIN_LINE_USER_ID, "管理者通知（お試し）", text);
+}
+
 // スタッフ登録フォームの回答を知らせる。氏名と自動処理の結果だけで、住所・電話・口座などは送らない。
 function notifyStaffQuestionnaireSubmitted_(ss, staffName, status) {
   try {
