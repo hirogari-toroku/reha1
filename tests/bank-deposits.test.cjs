@@ -109,7 +109,8 @@ test('a first payment tells the user, the family and the staff, once', () => {
   assert.equal(result.added, 1);
   assert.deepEqual(s.pushes.map(p => p.to), [id('a'), id('b'), id('c')]);
   const when = (at.getMonth() + 1) + '月' + at.getDate() + '日（' + '日月火水木金土'[at.getDay()] + '）14時';
-  assert.equal(s.pushes[0].text, '山田　太郎様\n\n訪問リハビリ ひろがりです。\n6,000円のご入金を確認いたしました。ありがとうございます。\n\n' + when + 'に、担当スタッフがうかがいます。\nどうぞよろしくお願いいたします。');
+  assert.equal(s.pushes[0].text, '山田　太郎様\n\n訪問リハビリ ひろがりです。\n6,000円のご入金を確認いたしました。ありがとうございます。');
+  assert.ok(s.pushes[2].text.includes(when + 'の訪問をお願いします。'));
   assert.match(s.pushes[2].text, /重要事項説明の動画/);
   const row = s.sheets['入出金明細'].rows[1];
   assert.deepEqual(row.slice(0, 9), ['20261224', '振込 ヤマダ タロウ', 6000, '', '', '', '山田　太郎', '照合済', 'GMO-20261224100000000001']);
@@ -120,15 +121,11 @@ test('a first payment tells the user, the family and the staff, once', () => {
   assert.equal(s.pushes.length, 3);
 });
 
-test('later payments show the remaining coupons, and hide them while the balance is negative', () => {
-  const s = setup({ visits: [usedVisit] });
-  s.send({ deposits: [dep()] });
-  assert.match(s.pushes[0].text, /38,000円のご入金を確認いたしました。ありがとうございます。\n\n回数券の残りは4回です。\n\n今後とも/);
-  assert.match(s.pushes[2].text, /^お疲れさまです。\n山田　太郎様のご入金38,000円を確認しました。\n\n回数券の残りは4回です。\n\nよろしくお願いします。$/);
-  const n = setup({ visits: [usedVisit] });
-  n.coupons.balance = -1;
-  n.send({ deposits: [dep()] });
-  assert.doesNotMatch(n.pushes[0].text, /回数券/);
+test('later payments only say that the payment arrived', () => {
+  const s = setup({ visits: [usedVisit], schedules: [[new Date(), '担当一郎', '山田太郎', future(3), '14:00', '', '', '', '予定', '', '14:00']] });
+  s.send({ deposits: [dep({ amount: 44000 })] });
+  assert.equal(s.pushes[0].text, '山田　太郎様\n\n訪問リハビリ ひろがりです。\n44,000円のご入金を確認いたしました。ありがとうございます。');
+  assert.equal(s.pushes[2].text, 'お疲れさまです。\n山田　太郎様のご入金44,000円を確認しました。');
 });
 
 test('half-width and large kana from the bank still match', () => {

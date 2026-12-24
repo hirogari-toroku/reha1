@@ -306,12 +306,10 @@ function bankDepositNoticeInfo_(ss, userName, amount) {
   const key = normalizeName_(userName);
   const user = getCouponUsers_(ss.getSheetByName(USER_MASTER_SHEET_NAME)).filter(item => normalizeName_(item.userName) === key)[0];
   const visits = getCouponUsageEventsByUser_(ss.getSheetByName(VISIT_RESULT_SHEET_NAME))[key] || [];
-  const coupon = readCouponDisplayMap_(ss)[key];
   return {
     name: String(userName).replace(/\s*様$/, ""),
     amountText: bankDepositYen_(amount),
     first: !!user && user.pricingPolicy === NEW_PRICING && visits.length === 0,
-    balance: coupon ? coupon.balance : null,
     nextVisit: bankDepositNextVisitText_(ss, userName, new Date())
   };
 }
@@ -361,31 +359,18 @@ function bankDepositStaff_(ss, userName) {
 }
 
 // 文面の本体は統合台帳の「依頼対応チャート」14番。直すときは両方をそろえる。
+// 回数券の残りや次回の予定は、ログインすれば分かるので書かない。
 function buildBankDepositUserMessage_(info) {
-  const head = info.name + "様\n\n訪問リハビリ ひろがりです。\n" +
-    info.amountText + "のご入金を確認いたしました。ありがとうございます。\n";
-  if (info.first) {
-    return head + (info.nextVisit ? "\n" + info.nextVisit + "に、担当スタッフがうかがいます。" : "") +
-      "\nどうぞよろしくお願いいたします。";
-  }
-  const lines = bankDepositStatusLines_(info);
-  return head + (lines ? "\n" + lines : "") + "\n今後ともよろしくお願いいたします。";
+  return info.name + "様\n\n訪問リハビリ ひろがりです。\n" +
+    info.amountText + "のご入金を確認いたしました。ありがとうございます。";
 }
 
+// 初回だけは、訪問日と当日の手順を添える。
 function buildBankDepositStaffMessage_(info) {
-  const head = "お疲れさまです。\n" + info.name + "様のご入金" + info.amountText + "を確認しました。\n";
-  if (info.first) {
-    return head + (info.nextVisit ? info.nextVisit + "の訪問をお願いします。\n" : "") +
-      "\n初回は、重要事項説明の動画（約5分）、同意フォーム、リハビリの順です。\n開始と終了の登録もお願いします。";
-  }
-  const lines = bankDepositStatusLines_(info);
-  return head + (lines ? "\n" + lines : "") + "\nよろしくお願いします。";
-}
-
-// 残りがマイナス（未精算が残っている）のときは、回数を自動では伝えない。
-function bankDepositStatusLines_(info) {
-  return (info.balance !== null && info.balance >= 0 ? "回数券の残りは" + info.balance + "回です。\n" : "") +
-    (info.nextVisit ? "次回の訪問は" + info.nextVisit + "です。\n" : "");
+  const head = "お疲れさまです。\n" + info.name + "様のご入金" + info.amountText + "を確認しました。";
+  if (!info.first) return head;
+  return head + (info.nextVisit ? "\n" + info.nextVisit + "の訪問をお願いします。" : "") +
+    "\n\n初回は、重要事項説明の動画（約5分）、同意フォーム、リハビリの順です。\n開始と終了の登録もお願いします。";
 }
 
 function notifyBankDepositReview_(ss, deposit, reason) {
