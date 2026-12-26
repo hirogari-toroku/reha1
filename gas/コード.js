@@ -10320,7 +10320,8 @@ function getStaffQuestionnaireSourceSheet_() {
   }
 }
 
-function importStaffBankQuestionnaireToStaffMasterCore_(ss) {
+// onlyRowNumber を渡すと、回答シートのその行だけを取り込む（BankFormImport.js の自動取り込み用）。
+function importStaffBankQuestionnaireToStaffMasterCore_(ss, onlyRowNumber) {
   const sourceSheet = getStaffBankQuestionnaireSourceSheet_();
   const staffSheet = ss.getSheetByName(STAFF_SHEET_NAME);
 
@@ -10362,8 +10363,10 @@ function importStaffBankQuestionnaireToStaffMasterCore_(ss) {
   const conflicts = [];
   let updatedCount = 0;
   let statusUpdatedCount = 0;
+  const rowNumbers = [];
 
   for (let i = 1; i < sourceValues.length; i++) {
+    if (onlyRowNumber && i + 1 !== onlyRowNumber) continue;
     const sourceRow = sourceValues[i];
     const staffName = getQuestionnaireStaffName_(sourceRow, sourceHeaderMap);
     if (!staffName) continue;
@@ -10383,6 +10386,7 @@ function importStaffBankQuestionnaireToStaffMasterCore_(ss) {
       sourceHeaderMap
     );
 
+    rowNumbers.push(staffInfo.rowNumber);
     if (result.updatedCount > 0) updatedCount++;
     if (result.statusUpdated) statusUpdatedCount++;
     if (result.conflicts.length > 0) {
@@ -10396,6 +10400,7 @@ function importStaffBankQuestionnaireToStaffMasterCore_(ss) {
     statusUpdatedCount: statusUpdatedCount,
     unmatchedCount: unmatched.length,
     conflictCount: conflicts.length,
+    rowNumbers: rowNumbers,
     message:
       "口座登録フォームをスタッフマスタへ取り込みました。\n" +
       "取込元：" + sourceSheet.getParent().getName() + " / " + sourceSheet.getName() + "\n" +
@@ -11670,6 +11675,7 @@ function onOpen() {
       .addItem("⚙️ 毎月の給与自動処理を設定", "setupPayrollAutoTrigger")
       .addItem("⚙️ スタッフ登録フォーム自動処理を設定", "setupStaffQuestionnaireAutoImportTrigger")
       .addItem("⚙️ 利用者登録フォーム自動処理を設定", "setupUserQuestionnaireAutoImportTrigger")
+      .addItem("⚙️ 口座登録フォーム自動処理を設定", "setupStaffBankFormTrigger")
       .addSeparator()
       .addItem("🔔 同意フォームのLINE通知を設定", "setupConsentFormNoticeTrigger")
       .addItem("🔔 LINE通知先のグループを選ぶ", "setupNoticeGroup")
