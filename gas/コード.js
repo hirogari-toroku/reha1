@@ -296,7 +296,7 @@ function doPost(e) {
 
     if (/開始|終了/.test(text) && !isScheduleLikeMessage_(text)) {
       replyMessages.push({ replyToken, userId, staffName,
-        message: "実績として登録していません。担当利用者の登録済みフルネームとスペースに続けて、開始または終了だけを1行で送ってください。\n例：山田太郎 開始／山田太郎様 終了\n様は任意、スペースは半角・全角どちらも可です。苗字のみ、名前なし、文章付きの報告は登録しません。" });
+        message: "実績として登録していません。担当利用者の登録済みフルネームとスペースに続けて、開始または終了を1行で送ってください。\n例：山田太郎 開始／山田太郎様 終了\n様は任意、スペースは半角・全角どちらも可です。「開始します」「終了しました」でも登録できます。苗字のみ、名前なし、あいさつや相談を付けた報告は登録しません。" });
       return;
     }
 
@@ -3383,7 +3383,8 @@ function getUniqueIndexes_(indexes) {
 function parseVisitResult_(ss, text, receivedAt, staffName, userId) {
   const input = String(text || "").trim();
   if (/[\r\n]/.test(input)) return [];
-  const match = input.match(/^(.+?)[ \t\u3000]+(開始|終了)$/);
+  // 語尾は「します・しました・です・でした」と句点だけ許す。相談文は氏名の完全一致で弾く。
+  const match = input.match(/^(.+?)[ \t\u3000]+(開始|終了)(?:します|しました|です|でした)?[。．]?$/);
   if (!match) return [];
   // Accept only the optional terminal 様; never strip punctuation or infer surnames.
   const exactName = value => String(value || "").replace(/[ \t\u3000]/g, "");
