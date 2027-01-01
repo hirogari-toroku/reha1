@@ -5,7 +5,7 @@
 // 古い回答と食い違い、登録状況が「要確認」に戻ってしまうため。
 // 登録済みの口座は上書きしない（違う内容が届いたら「要確認」にして運営が確かめる）。
 //
-// 運営への通知に載せるのは、氏名・登録状況・足りない項目の名前だけ。口座の内容は送らず、ログにも書かない。
+// 運営への通知に載せるのは、氏名・登録状況・足りない項目の名前だけ。口座の内容とマイナンバーは送らず、ログにも書かない。
 
 const BANK_FORM_TRIGGER_HANDLER = "handleStaffBankFormSubmit";
 
@@ -15,6 +15,7 @@ function handleStaffBankFormSubmit(e) {
   const lock = LockService.getScriptLock();
   let locked = false;
   let outcome;
+  let myNumber = "";
   try {
     locked = lock.tryLock(30000);
     if (!locked) throw new Error("ほかの処理と重なりました。");
@@ -24,11 +25,13 @@ function handleStaffBankFormSubmit(e) {
     console.error("handleStaffBankFormSubmit failed: " + (error && error.message ? error.message : error));
     outcome = { status: "失敗", missing: [] };
   } finally {
+    // 口座の取り込みに失敗しても、マイナンバーは別に登録する。
+    myNumber = locked ? saveMyNumberFromForm_(ss, e, staffName) : "未登録（ほかの処理と重なりました）";
     if (locked) lock.releaseLock();
   }
   // 通知に失敗しても、取り込みは終わっているので止めない。
-  const notice = notifyStaffBankFormSubmitted_(ss, staffName, outcome);
-  return { success: outcome.status === "登録済", status: outcome.status, missing: outcome.missing, notice: notice };
+  const notice = notifyStaffBankFormSubmitted_(ss, staffName, outcome, myNumber);
+  return { success: outcome.status === "登録済", status: outcome.status, missing: outcome.missing, myNumber: myNumber, notice: notice };
 }
 
 function importStaffBankFormRow_(ss, e) {
@@ -52,7 +55,7 @@ function importStaffBankFormRow_(ss, e) {
   return { status: missing.length ? "要確認" : "登録済", missing: missing };
 }
 
-function buildStaffBankFormNoticeText_(staffName, outcome) {
+function buildStaffBankFormNoticeText_(staffName, outcome, myNumber) {
   const lines = ["【口座登録フォームの回答】", "氏名：" + (String(staffName || "").trim() || "（氏名未取得）")];
   if (outcome.status === "登録済") {
     lines.push("スタッフマスタ：登録済");
@@ -65,12 +68,13 @@ function buildStaffBankFormNoticeText_(staffName, outcome) {
   } else {
     lines.push("自動の取り込みに失敗しました。", "シートのメニュー「口座登録フォームをスタッフマスタへ取込」を実行してください。");
   }
+  if (myNumber) lines.push("マイナンバー：" + myNumber);
   return lines.join("\n");
 }
 
-function notifyStaffBankFormSubmitted_(ss, staffName, outcome) {
+function notifyStaffBankFormSubmitted_(ss, staffName, outcome, myNumber) {
   try {
-    const result = sendTeamNotice_(ss, buildStaffBankFormNoticeText_(staffName, outcome));
+    const result = sendTeamNotice_(ss, buildStaffBankFormNoticeText_(staffName, outcome, myNumber));
     return { success: !!(result && result.success) };
   } catch (error) {
     console.error("notifyStaffBankFormSubmitted_ failed: " + (error && error.message ? error.message : error));

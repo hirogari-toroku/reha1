@@ -26,6 +26,8 @@ function runDailyBackup() {
 
   try {
     const copy = DriveApp.getFileById(MAIN_SPREADSHEET_ID).makeCopy(name, folder);
+    // マイナンバーは複製を増やさない。消せなかったときは失敗として知らせる。
+    removeMyNumberFromCopy_(copy.getId());
     const removed = removeOldBackups_(folder);
     result = {
       success: true,

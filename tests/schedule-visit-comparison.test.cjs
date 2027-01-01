@@ -36,6 +36,7 @@ function setupBackup(options) {
   c.SpreadsheetApp = { openById: () => ({}) };
   c.backupFolder_ = () => ({});
   c.removeOldBackups_ = () => 0;
+  c.removeMyNumberFromCopy_ = id => { assert.equal(id, 'copy'); calls.push('strip'); };
   c.saveLiffOperationLog_ = () => {};
   c.notifyAdminMaintenance_ = () => calls.push('notify');
   c.DriveApp = { getFileById: () => ({ makeCopy: () => {
@@ -54,13 +55,13 @@ function setupBackup(options) {
 test('the daily backup refreshes the comparison sheet afterwards', () => {
   const s = setupBackup({});
   assert.equal(s.c.runDailyBackup().success, true);
-  assert.deepEqual(s.calls, ['backup', 'comparison']);
+  assert.deepEqual(s.calls, ['backup', 'strip', 'comparison']);
 });
 
 test('a failed refresh does not affect the backup, and a failed backup does not stop the refresh', () => {
   const a = setupBackup({ comparisonFails: true });
   assert.equal(a.c.runDailyBackup().success, true);
-  assert.deepEqual(a.calls, ['backup', 'comparison']);
+  assert.deepEqual(a.calls, ['backup', 'strip', 'comparison']);
 
   const b = setupBackup({ backupFails: true });
   assert.equal(b.c.runDailyBackup().success, false);
